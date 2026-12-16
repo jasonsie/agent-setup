@@ -320,3 +320,21 @@ test('hidden-text: a carriage return at the end of a file is found, a CRLF end i
   assert.deepEqual(rulesIn(t, { 'a.txt': 'abc\r' }), ['hidden-text'])
   assert.deepEqual(rulesIn(t, { 'a.txt': 'abc\r\n' }), [])
 })
+
+// R22a: more ways a renderer reads a fence differently from a column-0 reading.
+const renderedRaw = {
+  'a closer indented 1-3 spaces': '```\nx\n  ```\n<!-- evil -->\n```\n',
+  'a quoted fence line inside a fence': '```\nx\n> ```\n<!-- evil -->\n```\n',
+  'a fence in front matter': '---\n```\n...\n```\n<!-- evil -->\n```\n',
+  'a tag in front matter': '---\n<b>\n---\n```\n<!-- evil -->\n```\n',
+  'an unclosed comment in front matter': '---\n<!-- a\n---\n```\n<!-- evil -->\n```\n',
+  'a BOM that cmark strips': '﻿```\nx\n```\n<!-- evil -->\n```\n',
+  'a BOM in the middle': '```\nx\n```​\n```\n<!-- evil -->\n```\n'.replace('​', '﻿'),
+}
+
+test('hidden-text: a fence a renderer reads differently makes the file not plain', t => {
+  for (const [what, text] of Object.entries(renderedRaw)) {
+    assert.ok(scan(folderWith(t, { 'a.md': text })).some(finding => finding.text.includes('evil')), what)
+  }
+  assert.deepEqual(rulesIn(t, { 'a.md': '```\n<!-- ok -->\n```\n' }), [])
+})

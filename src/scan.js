@@ -94,13 +94,21 @@ function unsettlesFences(line) {
   return last !== -1 && line.indexOf('-->', last + 4) === -1
 }
 
+// A fence mark after indentation or container marks, not at column 0: a renderer may close a fence on it.
+const isIndentedFence = line => {
+  const prefix = CONTAINER_PREFIX.exec(line)[0]
+  return prefix.length > 0 && /^(?:`{3,}|~{3,})/.test(line.slice(prefix.length))
+}
+
 // What each line is: front matter, fenced code, or text. Fences open and close at column 0 only (an opener is 3 or
 // more backticks with none in the info string, or 3 or more tildes; a closer is the same character, as long, then
-// only whitespace). `plain` is false when anything in the text might make a renderer read a fence differently.
-function layout(lines) {
+// only whitespace). `plain` is false when anything might make a renderer read a fence differently: markup in the
+// text or in front matter (GitHub renders front matter it cannot parse as Markdown), an indented fence mark anywhere,
+// or a BOM (cmark strips it, which can move a fence to column 0).
+function layout(lines, hasBom) {
   const kinds = lines.map(() => 'text')
   const fenceIds = []
-  let plain = true
+  let plain = !hasBom
   let fence = null
   let fences = 0
   let from = 0
@@ -108,6 +116,7 @@ function layout(lines) {
     const end = lines.findIndex((line, index) => index > 0 && FRONT_MATTER_FENCES.includes(line))
     if (end !== -1) {
       kinds.fill('front', 0, end + 1)
+      plain &&= !lines.slice(0, end + 1).some(unsettlesFences)
       from = end + 1
     }
   }
@@ -116,6 +125,7 @@ function layout(lines) {
     if (fence) {
       kinds[index] = 'fence'
       fenceIds[index] = fences
+      if (plain && isIndentedFence(line)) plain = false
       if (fence.closes.test(line)) fence = null
       continue
     }
@@ -135,8 +145,8 @@ function layout(lines) {
 // HTML comments: GitHub hides them, the agent reads them. Each is reported at the line that opens it, with the
 // lines it spans, through the one holding `-->`, as its text. Only a comment wholly inside one fenced block of a
 // plain file is let go; every other comment is flagged, inline code included.
-function* htmlComments(lines) {
-  const { kinds, fenceIds, plain } = layout(lines)
+function* htmlComments(lines, hasBom) {
+  const { kinds, fenceIds, plain } = layout(lines, hasBom)
   const letGo = (start, end) => plain && kinds[start] === 'fence' && kinds[end] === 'fence' && fenceIds[start] === fenceIds[end]
   let openFrom = null
   for (const [index, line] of lines.entries()) {
@@ -188,7 +198,7 @@ function isProgram(data) {
   return false
 }
 
-function* textFindings(path, lines, fullText) {
+function* textFindings(path, lines, fullText, hasBom) {
   for (const [index, line] of lines.entries()) {
     if (hasInvisible(line)) yield { rule: 'hidden-text', index, text: line }
     for (const [rule, patterns] of LINE_RULES) {
@@ -196,7 +206,7 @@ function* textFindings(path, lines, fullText) {
     }
   }
   if (/\.md$/i.test(path)) {
-    for (const comment of htmlComments(lines)) yield { rule: 'hidden-text', ...comment }
+    for (const comment of htmlComments(lines, hasBom)) yield { rule: 'hidden-text', ...comment }
   }
   if (path.split('/').pop() === 'package.json') yield* installHooks(lines, fullText)
 }
@@ -215,10 +225,11 @@ export function scan(folder) {
       found.set(id, { id, rule: 'binary-file', where: `${path}:1`, text: 'a file with a NUL byte, not read as text' })
       continue
     }
-    const text = data.toString('utf8').replace(/^\ufeff/, '')
+    const decoded = data.toString('utf8')
+    const text = decoded.replace(/^\ufeff/, '')
     // A CR before a line feed ends a line; one with no line feed after it, at the end of the file, is hidden text.
     const lines = text.split('\n').map((line, index, all) => (index < all.length - 1 ? line.replace(/\r$/, '') : line))
-    for (const { rule, index, text: shown } of textFindings(path, lines, text)) {
+    for (const { rule, index, text: shown } of textFindings(path, lines, text, decoded.includes('\ufeff'))) {
       const id = `${rule} ${path} ${hashOf(shown)}`
       if (!found.has(id)) found.set(id, { id, rule, where: `${path}:${index + 1}`, text: shown })
     }
