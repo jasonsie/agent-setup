@@ -82,6 +82,18 @@ test('fetchPlugin keeps skill folders and licence files, flattened', async t => 
     'alpha/SKILL.md', 'alpha/refs/a.md', 'beta/SKILL.md'])
 })
 
+// Review M4: what running a skill leaves behind is not part of the plugin.
+test('fetchPlugin drops .DS_Store files and __pycache__ folders', async t => {
+  const into = await fetched(t, {
+    'skills/a/SKILL.md': SKILL('a'),
+    'skills/a/.DS_Store': 'x',
+    'skills/a/lib/.DS_Store': 'x',
+    'skills/a/lib/__pycache__/m.cpython-312.pyc': 'x',
+    'skills/a/lib/m.py': 'kept',
+  })
+  assert.deepEqual(treeOf(into), ['a/SKILL.md', 'a/lib/m.py'])
+})
+
 test('fetchPlugin keeps run bits', async t => {
   const into = await fetched(t, { 'skills/a/SKILL.md': SKILL('a'), 'skills/a/run.sh': { text: '#!/bin/sh\n', mode: 0o755 } })
   assert.equal(lstatSync(join(into, 'a/run.sh')).mode & 0o111, 0o111)

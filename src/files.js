@@ -119,7 +119,10 @@ export function removeAny(path) {
 const IGNORED_FILE = '.DS_Store'
 const IGNORED_FOLDER = '__pycache__'
 
-// Running a skill may create .DS_Store files and __pycache__ folders, so they do not count.
+// Running a skill may create .DS_Store files and __pycache__ folders, so they do not count, and copies of a plugin
+// leave them out. `entry` is the lstat (or Dirent) of the thing named `name`; a link is never one.
+export const isLitter = (name, entry) => (entry.isFile() && name === IGNORED_FILE) || (entry.isDirectory() && name === IGNORED_FOLDER)
+
 export function treeChecksum(folder) {
   const lines = []
   const walk = (directory, prefix) => {
@@ -127,9 +130,10 @@ export function treeChecksum(folder) {
       const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name
       const full = join(directory, entry.name)
       if (entry.isSymbolicLink()) throw new Error(`${full} is a link`)
+      if (isLitter(entry.name, entry)) continue
       if (entry.isDirectory()) {
-        if (entry.name !== IGNORED_FOLDER) walk(full, relativePath)
-      } else if (entry.isFile() && entry.name !== IGNORED_FILE) {
+        walk(full, relativePath)
+      } else if (entry.isFile()) {
         const runBit = lstatSync(full).mode & 0o111 ? 'x' : '-'
         lines.push(`${relativePath}\0${runBit}\0${sha256(readFileSync(full))}\n`)
       }

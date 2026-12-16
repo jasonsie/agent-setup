@@ -116,6 +116,16 @@ test('an unpacked bundle with no npm on PATH sets up without a download', async 
   assert.match(second.out, /nothing to do/)
 })
 
+// Review M4: what running a skill leaves behind stays out of the bundle.
+test('build leaves .DS_Store files and __pycache__ folders of your own plugins out of the bundle', async () => {
+  const source = makeSource()
+  put(source, { 'plugins/house-style/.DS_Store': 'x', 'plugins/house-style/scripts/__pycache__/run.cpython-312.pyc': 'x' })
+  const folder = unpack(await makeBundle(source))
+  assert.ok(!existsSync(join(folder, 'plugins/house-style/.DS_Store')))
+  assert.ok(!existsSync(join(folder, 'plugins/house-style/scripts/__pycache__')))
+  assert.ok(existsSync(join(folder, 'plugins/house-style/scripts/run.sh')))
+})
+
 test('a plugin script with its run bit set still has it on the device', async () => {
   const { device } = await installed()
   const script = join(device.home, '.claude/skills/house-style/scripts/run.sh')

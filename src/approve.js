@@ -5,7 +5,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { ConfigError, loadDefault } from './config.js'
-import { treeChecksum } from './files.js'
+import { isLitter, treeChecksum } from './files.js'
 import { escapeControls, scan } from './scan.js'
 
 const SOURCE = /^github:([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
@@ -120,7 +120,10 @@ function copyKept(from, to, shown) {
   if (entry.isSymbolicLink()) throw new Error(`${shown} is a link`)
   if (entry.isDirectory()) {
     mkdirSync(to)
-    for (const name of readdirSync(from).sort()) copyKept(join(from, name), join(to, name), `${shown}/${name}`)
+    for (const name of readdirSync(from).sort()) {
+      const child = join(from, name)
+      if (!isLitter(name, lstatSync(child))) copyKept(child, join(to, name), `${shown}/${name}`)
+    }
   } else if (entry.isFile()) {
     copyFileSync(from, to)
     chmodSync(to, entry.mode & 0o777)

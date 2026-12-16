@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { downloadCommit, fetchPlugin } from './approve.js'
 import { loadDefault } from './config.js'
-import { treeChecksum } from './files.js'
+import { isLitter, treeChecksum } from './files.js'
 
 const TOOL_PARTS = ['bin', 'src', 'vendor', 'config', 'dotfiles', 'LICENSE']
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/
@@ -35,7 +37,8 @@ export async function build({ root, version, out, download = downloadCommit }) {
         if (!plugin.checksum) throw new Error(`plugin ${name} has no checksum: run plugin approve`)
         await fetchPlugin({ source: plugin.source, commit: plugin.commit, into, download })
       } else {
-        cpSync(join(root, 'plugins', name), into, { recursive: true, verbatimSymlinks: true })
+        const kept = (path) => !isLitter(basename(path), lstatSync(path))
+        cpSync(join(root, 'plugins', name), into, { recursive: true, verbatimSymlinks: true, filter: kept })
       }
       checksums[name] = treeChecksum(into)
       // Only the bytes CI scanned go in the bundle.
