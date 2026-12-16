@@ -1,6 +1,5 @@
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
-import { isDeepStrictEqual } from 'node:util'
 import { APPS } from './apps.js'
 import { backupPathFor, fingerprint, linkAbove, look } from './files.js'
 import { editKeys, holds, readKeys, Unreadable } from './settings.js'
@@ -44,7 +43,8 @@ function giveBack(key, live, mine, claimedWas) {
       ? { at: [key, field], value: claimedWas[key][field] }
       : { at: [key, field], remove: true }))
   }
-  if (!isDeepStrictEqual(live, mine)) return undefined
+  // `holds` both ways, not isDeepStrictEqual: a TOML table has no prototype, and is still equal.
+  if (!holds(live, mine) || !holds(mine, live)) return undefined
   return [hadIt ? { at: [key], value: claimedWas[key] } : { at: [key], remove: true }]
 }
 

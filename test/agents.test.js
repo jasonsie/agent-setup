@@ -141,6 +141,17 @@ test('CODEX_HOME pointing elsewhere is warned about; pointing at the home path i
   assert.deepEqual(same.warnings, [])
 })
 
+// Ledger 146: a TOML table has no prototype, which isDeepStrictEqual counts as a difference.
+test('a Codex table key that leaves the default is given back, not left', () => {
+  const { home, backups } = makeDevice()
+  const first = planFor(home, backups, settingsOnly({ codex: { tui: { theme: 'dark' } } }))
+  apply(first.changes, { home, run })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
+  assert.deepEqual(second.left, [])
+  apply(second.changes, { home, run })
+  assert.ok(!existsSync(join(home, '.codex/config.toml')))
+})
+
 const CONTEXT7 = { command: 'npx', args: ['-y', '@upstash/context7-mcp'] }
 const withServer = (settings = {}) => ({ settings, mcp: { context7: CONTEXT7 } })
 const plain = (data) => JSON.parse(JSON.stringify(data))
