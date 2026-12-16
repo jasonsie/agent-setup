@@ -74,25 +74,45 @@ function inEmoji(line, at) {
 
 const hasInvisible = line => [...line.matchAll(INVISIBLE)].some(found => !inEmoji(line, found.index))
 
-// Which lines are fenced code, by CommonMark's block rules: an opener is a run of 3 or more backticks or tildes (a
-// backtick fence's info string holds no backtick), a closer the same character at least as long. An opener may
-// follow a list marker or quote mark, which makes a fence inside a list item or a quote read as one; a closer is
-// read loosely, so a fence ends early rather than late.
-function fencedLines(lines) {
-  const fenced = []
+const RAW_TEXT_BLOCK = /^ {0,3}<(pre|script|style|textarea)(?=[\s>]|$)/i
+const HTML_BLOCK = /^ {0,3}<[A-Za-z/!?]/
+
+// What each line is, read in order in one of three states: fenced code, an HTML block, or text. A fence is a run of
+// 3 or more backticks or tildes (a backtick fence's info string holds no backtick) closed by the same character at
+// least as long; an opener may follow a list marker or quote mark, and a closer is read loosely, so a fence ends
+// early rather than late. An HTML block starts at a line beginning `<` and a letter, `/`, `!` or `?`, and ends at the
+// next blank line, or for pre, script, style and textarea at their closing tag. Inside a fence an HTML-looking line is
+// code; inside an HTML block a fence-looking line is HTML.
+function blockKinds(lines) {
+  const kinds = []
   let fence = null
+  let html = null
   for (const line of lines) {
     if (fence) {
-      fenced.push(true)
+      kinds.push('fence')
       if (fence.closes.test(line)) fence = null
-      continue
+    } else if (html) {
+      const closed = html.raw ? new RegExp(`</${html.raw}[\\s>]|</${html.raw}$`, 'i').test(line) : line.trim() === ''
+      kinds.push(html.raw || !closed ? 'html' : 'text')
+      if (closed) html = null
+    } else {
+      const opener = /^(?: {0,3}|[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+|[ \t]*>[ \t]*)(?:(`{3,})[^`]*$|(~{3,}))/.exec(line)
+      const marks = opener && (opener[1] ?? opener[2])
+      if (marks) {
+        kinds.push('fence')
+        fence = { closes: new RegExp(`^[ \\t>]*${marks[0]}{${marks.length},}[ \\t]*$`) }
+      } else if (HTML_BLOCK.test(line)) {
+        kinds.push('html')
+        const raw = RAW_TEXT_BLOCK.exec(line)?.[1].toLowerCase()
+        html = { raw }
+        if (raw && new RegExp(`</${raw}[\\s>]|</${raw}$`, 'i').test(line)) html = null
+        else if (!raw) html = {}
+      } else {
+        kinds.push('text')
+      }
     }
-    const opener = /^(?: {0,3}|[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+|[ \t]*>[ \t]*)(?:(`{3,})[^`]*$|(~{3,}))/.exec(line)
-    const marks = opener && (opener[1] ?? opener[2])
-    fenced.push(Boolean(marks))
-    if (marks) fence = { closes: new RegExp(`^[ \\t>]*${marks[0]}{${marks.length},}[ \\t]*$`) }
   }
-  return fenced
+  return kinds
 }
 
 // Code spans of one line, left to right: a run of backticks that an odd run of backslashes does not escape opens a
@@ -136,15 +156,15 @@ function isInlineCode(line, at, end, paragraphIsHtml) {
 // HTML comments that are not code: GitHub hides them, the agent reads them. Each is reported at the line that opens
 // it, with the lines it spans as its text; a comment still open when a fence starts ends there. Doubt flags.
 function* htmlComments(lines) {
-  const fenced = fencedLines(lines)
+  const kinds = blockKinds(lines)
   let openFrom = null
   const paragraphIsHtml = index => {
     let first = index
-    while (first > 0 && lines[first - 1].trim() !== '' && !fenced[first - 1]) first--
-    return lines[first].trimStart().startsWith('<')
+    while (first > 0 && lines[first - 1].trim() !== '' && kinds[first - 1] !== 'fence') first--
+    return kinds[index] === 'html' || lines[first].trimStart().startsWith('<')
   }
   for (const [index, line] of lines.entries()) {
-    if (fenced[index]) {
+    if (kinds[index] === 'fence') {
       if (openFrom !== null) yield { index: openFrom, text: lines.slice(openFrom, index).join('\n') }
       openFrom = null
       continue

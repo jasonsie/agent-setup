@@ -284,3 +284,17 @@ test('hidden-text: a carriage return at the end of a file is found, a CRLF end i
   assert.deepEqual(rulesIn(t, { 'a.txt': 'abc\r' }), ['hidden-text'])
   assert.deepEqual(rulesIn(t, { 'a.txt': 'abc\r\n' }), [])
 })
+
+test('hidden-text: inside an HTML block a fence-looking line is HTML and every comment is flagged', t => {
+  assert.deepEqual(rulesIn(t, { 'a.md': '<div>\n```\n<!-- hidden -->\n' }), ['hidden-text'])
+  assert.deepEqual(rulesIn(t, { 'a.md': '  <section>\n~~~\n`<!-- hidden -->`\n\n<!-- also -->\n' }), ['hidden-text', 'hidden-text'])
+})
+
+test('hidden-text: inside a fence an HTML-looking line is still code', t => {
+  assert.deepEqual(rulesIn(t, { 'a.md': '```html\n<div>\n<!-- x -->\n\n<!-- y -->\n```\n' }), [])
+})
+
+test('hidden-text: a pre block runs to its closing tag, past blank lines', t => {
+  assert.deepEqual(rulesIn(t, { 'a.md': '<pre>\n\n`<!-- x -->`\n</pre>\n' }), ['hidden-text'])
+  assert.deepEqual(rulesIn(t, { 'a.md': '<pre>x</pre>\n\nafter `<!-- shown -->` here\n' }), [])
+})
