@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { apply } from '../src/apply.js'
 import { planAgents } from '../src/agents.js'
 import { plan } from '../src/plan.js'
 import { readKeys } from '../src/settings.js'
-import { makeDefault, makeDevice, put, snapshot, tempFolder } from './helpers.js'
+import { fakeClaude, makeDefault, makeDevice, put, snapshot, tempFolder } from './helpers.js'
 
 const NONE = { settings: {}, mcp: {} }
 const SETTINGS = {
@@ -145,16 +145,11 @@ const CONTEXT7 = { command: 'npx', args: ['-y', '@upstash/context7-mcp'] }
 const withServer = (settings = {}) => ({ settings, mcp: { context7: CONTEXT7 } })
 const plain = (data) => JSON.parse(JSON.stringify(data))
 
-// A `claude` that only logs its arguments, in a bin folder `env.PATH` names.
-function fakeClaude() {
-  const bin = tempFolder('bin')
-  const log = join(bin, 'claude.log')
-  const claude = join(bin, 'claude')
-  writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\n`)
-  chmodSync(claude, 0o755)
-  const env = { PATH: `${join(bin, 'missing')}:${bin}:/usr/bin:/bin` }
-  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [])
-  return { claude, env, calls, run: (argv) => execFileSync(argv[0], argv.slice(1), { env }) }
+// The shared fake `claude`, on a PATH whose first folder is missing, run with this home and any extra variables.
+function claudeFor(home, extra = {}) {
+  const fake = fakeClaude()
+  const env = { PATH: `${join(fake.bin, 'missing')}:${fake.bin}:/usr/bin:/bin`, HOME: home, ...extra }
+  return { ...fake, env, run: (argv) => execFileSync(argv[0], argv.slice(1), { env, stdio: 'pipe' }) }
 }
 
 test('no agent installed: all 4 server entries are written, Claude Code\'s into ~/.claude.json', () => {
@@ -177,9 +172,9 @@ test('Codex gets its keys and its server in one write', () => {
     { approval_policy: 'on-request', model: 'gpt-6-luna', mcp_servers: { context7: CONTEXT7 } })
 })
 
-test('claude on PATH adds the server by its own command and ~/.claude.json is not written', () => {
+test('claude on PATH adds the server by its own command, and agent-setup does not write ~/.claude.json', () => {
   const { home, backups } = makeDevice()
-  const { claude, env, calls, run: runClaude } = fakeClaude()
+  const { claude, env, calls, run: runClaude } = claudeFor(home)
   put(home, { '.claude.json': '{"numStartups": 3}' })
   const part = planFor(home, backups, withServer(), NONE, env)
   const runs = part.changes.filter((c) => c.do === 'run')
@@ -189,8 +184,30 @@ test('claude on PATH adds the server by its own command and ~/.claude.json is no
   assert.ok(part.changes.every((c) => c.path !== join(home, '.claude.json') || c.do === 'run'))
   apply(part.changes, { home, run: runClaude })
   assert.deepEqual(calls(), ['mcp add -s user context7 -- npx -y @upstash/context7-mcp'])
-  assert.equal(read(home, '.claude.json'), '{"numStartups": 3}')
+  assert.deepEqual(JSON.parse(read(home, '.claude.json')), { numStartups: 3, mcpServers: { context7: { type: 'stdio', ...CONTEXT7, env: {} } } })
   assert.deepEqual(part.state.mcp['claude-code'].servers, { context7: CONTEXT7 })
+})
+
+// I3: with CLAUDE_CONFIG_DIR set, `claude mcp` keeps its servers in that folder's .claude.json.
+test('with CLAUDE_CONFIG_DIR set, claude\'s servers are read from that folder\'s .claude.json', () => {
+  const { home, backups } = makeDevice()
+  const folder = join(home, 'claude config')
+  put(folder, { '.claude.json': JSON.stringify({ mcpServers: { context7: { type: 'stdio', ...CONTEXT7, env: {} } } }) })
+  const { env } = claudeFor(home, { CLAUDE_CONFIG_DIR: folder })
+  const part = planFor(home, backups, withServer(), NONE, env)
+  assert.deepEqual(part.changes.filter((c) => c.path?.endsWith('.claude.json')), [])
+})
+
+test('with CLAUDE_CONFIG_DIR set, a second plan after claude added the server plans nothing for it', () => {
+  const { home, backups } = makeDevice()
+  const folder = join(home, 'claude config')
+  const { env, run: runClaude } = claudeFor(home, { CLAUDE_CONFIG_DIR: folder })
+  const first = planFor(home, backups, withServer(), NONE, env)
+  apply(first.changes, { home, run: runClaude })
+  assert.ok(existsSync(join(folder, '.claude.json')))
+  const again = planFor(home, join(backups, 'later'), withServer(), first.state, env)
+  assert.deepEqual(again.changes.filter((c) => c.do === 'run'), [])
+  assert.deepEqual(again.state.mcp['claude-code'], first.state.mcp['claude-code'])
 })
 
 test('a context7 with other arguments, not ours, is left with a warning and exit code stays 0', () => {
@@ -243,7 +260,7 @@ test('a server leaving the default is removed when it is still ours, and left wh
 
 test('with claude on PATH a server leaving the default is removed by its command, whose undo adds it back', () => {
   const { home, backups } = makeDevice()
-  const { claude, env, calls, run: runClaude } = fakeClaude()
+  const { claude, env, calls, run: runClaude } = claudeFor(home)
   put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: CONTEXT7 } }) })
   const state = { settings: {}, mcp: { 'claude-code': { path: '.claude.json', servers: { context7: CONTEXT7 } } } }
   const part = planFor(home, backups, { settings: {}, mcp: {} }, state, env)
@@ -257,7 +274,7 @@ test('with claude on PATH a server leaving the default is removed by its command
 
 test('a changed default for a server we wrote replaces it: remove then add through the command, merged in a file', () => {
   const { home, backups } = makeDevice()
-  const { claude, env } = fakeClaude()
+  const { claude, env } = claudeFor(home)
   const moved = { command: 'npx', args: ['-y', 'context7@2'] }
   put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: CONTEXT7 } }),
     '.pi/agent/mcp.json': JSON.stringify({ mcpServers: { context7: { type: 'stdio', ...CONTEXT7, env: {} } } }) })
@@ -299,7 +316,7 @@ test('plan() adds the agents\' changes and state to the placement\'s, with env p
   wanted.settings = SETTINGS
   wanted.mcp = { context7: CONTEXT7 }
   const { home, backups } = makeDevice()
-  const { claude, env } = fakeClaude()
+  const { claude, env } = claudeFor(home)
   const result = plan({ wanted, root, home, state: { version: 1, files: {}, links: {}, settings: {}, mcp: {} }, backups, env })
   assert.ok(result.changes.some((c) => c.do === 'write' && c.path === join(home, '.claude/CLAUDE.md')))
   assert.ok(result.changes.some((c) => c.do === 'write' && c.path === join(home, '.pi/agent/settings.json')))
@@ -338,7 +355,7 @@ test('a file whose agent has nothing wanted and nothing claimed is not read: no 
 
 test('with claude on PATH a linked ~/.claude.json is only read: the server goes through the command, nothing is left', () => {
   const { home, backups } = makeDevice()
-  const { claude, env } = fakeClaude()
+  const { claude, env } = claudeFor(home)
   put(home, { 'dotfiles/claude.json': '{"numStartups": 3}' })
   symlinkSync(join(home, 'dotfiles/claude.json'), join(home, '.claude.json'))
   const part = planFor(home, backups, withServer(), NONE, env)
@@ -394,7 +411,7 @@ test('a server we wrote that gained a device field is left, not removed (file pa
 
 test('a server we wrote that gained a device field is left, not removed (claude path)', () => {
   const { home, backups } = makeDevice()
-  const { env } = fakeClaude()
+  const { env } = claudeFor(home)
   put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: withKey } }) })
   const part = planFor(home, backups, null, claimedClaude, env)
   assert.deepEqual(part.changes, [])
@@ -403,7 +420,7 @@ test('a server we wrote that gained a device field is left, not removed (claude 
 
 test('a changed default does not replace a server that gained a device field; it warns and drops the claim', () => {
   const { home, backups } = makeDevice()
-  const { env } = fakeClaude()
+  const { env } = claudeFor(home)
   const moved = { command: 'npx', args: ['-y', 'context7@2'] }
   put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: withKey } }) })
   const part = planFor(home, backups, { settings: {}, mcp: { context7: moved } }, claimedClaude, env)
@@ -415,7 +432,7 @@ test('a changed default does not replace a server that gained a device field; it
 
 test('type stdio and an empty env, as claude writes them, still count as ours', () => {
   const { home, backups } = makeDevice()
-  const { claude, env } = fakeClaude()
+  const { claude, env } = claudeFor(home)
   put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: { type: 'stdio', ...CONTEXT7, env: {} } } }) })
   const part = planFor(home, backups, null, claimedClaude, env)
   assert.deepEqual(part.changes.map((c) => c.argv), [[claude, 'mcp', 'remove', '-s', 'user', 'context7']])
@@ -424,7 +441,7 @@ test('type stdio and an empty env, as claude writes them, still count as ours', 
 
 test('a server with no args is added through claude as just its command', () => {
   const { home, backups } = makeDevice()
-  const { claude, env } = fakeClaude()
+  const { claude, env } = claudeFor(home)
   const part = planFor(home, backups, { settings: {}, mcp: { solo: { command: 'solo-mcp' } } }, NONE, env)
   assert.deepEqual(part.left, [])
   assert.deepEqual(part.changes.filter((c) => c.do === 'run').map((c) => c.argv), [[claude, 'mcp', 'add', '-s', 'user', 'solo', '--', 'solo-mcp']])
@@ -433,7 +450,7 @@ test('a server with no args is added through claude as just its command', () => 
 test('a bug in the planner is not turned into a left file', () => {
   const { home, backups } = makeDevice()
   const bad = { settings: {}, mcp: { solo: { command: 'solo-mcp', args: 42 } } }
-  assert.throws(() => planFor(home, backups, bad, NONE, fakeClaude().env), TypeError)
+  assert.throws(() => planFor(home, backups, bad, NONE, claudeFor(home).env), TypeError)
 })
 
 test('giving everything back after a run that created every file leaves no file behind', () => {

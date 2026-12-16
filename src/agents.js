@@ -157,11 +157,17 @@ function collectFiles({ wanted, home, state, env }) {
   for (const [id, app] of Object.entries(APPS)) {
     const settingsPath = join(home, app.settings.path)
     section(settingsPath, app.settings.format, settingsSection(id, app, settingsPath, wanted, state))
-    const mcpPath = join(home, app.mcp.path)
     const viaCommand = app.mcp.viaCommand && claude
+    const mcpPath = viaCommand ? commandFile(app, home, env) : join(home, app.mcp.path)
     section(mcpPath, app.mcp.format, serversSection(id, app, mcpPath, wanted, state, viaCommand ? claude : undefined), Boolean(viaCommand))
   }
   return files
+}
+
+// The file an agent's own command keeps its servers in: in the folder the agent's variable names, when it is set.
+function commandFile(app, home, env) {
+  const folder = app.mcp.inFolder && env[app.folder.variable]
+  return folder ? join(resolve(folder), app.mcp.inFolder) : join(home, app.mcp.path)
 }
 
 function findExecutable(name, searchPath = '') {

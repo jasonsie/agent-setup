@@ -1,4 +1,6 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after } from 'node:test'
@@ -68,4 +70,51 @@ export function snapshot(folder) {
   }
   walk(folder)
   return out
+}
+
+// The fake's program. It keeps its servers where the real `claude mcp` does, in $CLAUDE_CONFIG_DIR/.claude.json, or
+// else ~/.claude.json, and writes nowhere outside ALLOWED, so an inherited HOME cannot reach the real one.
+const FAKE_CLAUDE = `import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
+const [command, verb, scopeFlag, scope, name, dashes, program, ...args] = process.argv.slice(2)
+const stop = (code, line) => { process.stderr.write(line + '\\n'); process.exit(code) }
+const folder = process.env.CLAUDE_CONFIG_DIR || process.env.HOME
+if (!folder) stop(2, 'no HOME')
+const file = join(resolve(folder), '.claude.json')
+let existing = dirname(file)
+while (!existsSync(existing)) existing = dirname(existing)
+if (!(realpathSync(existing) + sep).startsWith(ALLOWED + sep)) stop(2, 'refusing to write ' + file)
+if (FAILS) stop(1, 'failing on purpose')
+if (command !== 'mcp' || scopeFlag !== '-s' || scope !== 'user' || !name) stop(2, 'unexpected arguments')
+const data = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+const servers = data.mcpServers ?? {}
+if (verb === 'add') {
+  if (Object.hasOwn(servers, name)) stop(1, 'MCP server ' + name + ' already exists in user config')
+  if (dashes !== '--' || !program) stop(2, 'unexpected arguments')
+  servers[name] = { type: 'stdio', command: program, args, env: {} }
+} else if (verb === 'remove') {
+  if (!Object.hasOwn(servers, name)) stop(1, 'No user-scoped MCP server found with name: ' + name)
+  delete servers[name]
+} else {
+  stop(2, 'unexpected arguments')
+}
+mkdirSync(dirname(file), { recursive: true })
+writeFileSync(file, JSON.stringify({ ...data, mcpServers: servers }, null, 2))
+`
+
+const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`
+
+// A `claude` in its own bin folder that keeps servers as the real one does and refuses, with exit 1, to add a name
+// it already holds or remove one it does not; with `fails`, every call exits 1. Each call's arguments are logged.
+export function fakeClaude({ fails = false } = {}) {
+  const bin = tempFolder('bin')
+  const log = join(bin, 'claude.log')
+  const program = join(bin, 'claude.mjs')
+  const allowed = realpathSync(tmpdir())
+  writeFileSync(program, `const ALLOWED = ${JSON.stringify(allowed)}\nconst FAILS = ${fails}\n${FAKE_CLAUDE}`)
+  const claude = join(bin, 'claude')
+  writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$*" >> ${quoted(log)}\nexec ${quoted(process.execPath)} ${quoted(program)} "$@"\n`)
+  chmodSync(claude, 0o755)
+  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [])
+  return { bin, claude, calls }
 }

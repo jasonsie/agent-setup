@@ -8,7 +8,7 @@ import {
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from '../src/bundle.js'
-import { put, snapshot, tempFolder } from './helpers.js'
+import { fakeClaude, put, snapshot, tempFolder } from './helpers.js'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const NODE = process.execPath
@@ -61,19 +61,19 @@ function makeDevice({ npm = true, home: given } = {}) {
   return { home, path }
 }
 
-function agentSetup(device, args, { bundle, tool, fetched } = {}) {
+function agentSetup(device, args, { bundle, tool, fetched, env } = {}) {
   const result = spawnSync(tool ?? join(device.home, '.local/bin/agent-setup'), args, {
     encoding: 'utf8',
     env: {
       HOME: device.home, PATH: device.path, TMPDIR: process.env.TMPDIR ?? '/tmp',
-      ...(bundle && { AGENT_SETUP_BUNDLE: bundle }), ...(fetched && { AGENT_SETUP_FETCHED: '1' }),
+      ...(bundle && { AGENT_SETUP_BUNDLE: bundle }), ...(fetched && { AGENT_SETUP_FETCHED: '1' }), ...env,
     },
   })
   return { code: result.status, out: result.stdout, err: result.stderr, both: result.stdout + result.stderr }
 }
 
-const fromCheckout = (device, source, args, bundle) =>
-  agentSetup(device, args, { bundle, tool: join(source, 'bin/agent-setup.js') })
+const fromCheckout = (device, source, args, bundle, env) =>
+  agentSetup(device, args, { bundle, tool: join(source, 'bin/agent-setup.js'), env })
 
 const share = (device) => join(device.home, '.local/share/agent-setup')
 const current = (device) => readlinkSync(join(share(device), 'current'))
@@ -130,6 +130,29 @@ test('update to a bundle with other rules updates the rules and leaves one versi
   assert.equal(readdirSync(share(device)).filter((name) => name !== 'current').length, 1)
   assert.match(current(device), /^1\.1\.0-/)
   assert.match(agentSetup(device, []).out, /nothing to do/)
+})
+
+// I3: `claude mcp` keeps its servers in $CLAUDE_CONFIG_DIR/.claude.json, and refuses a name it already holds.
+test('with CLAUDE_CONFIG_DIR set, a second and third run and an update exit 0', async () => {
+  const mcp = { context7: { command: 'echo', args: ['hi'] } }
+  const source = makeSource({ extraConfig: { mcp } })
+  const claude = fakeClaude()
+  const plain = makeDevice()
+  const device = { ...plain, path: `${claude.bin}:${plain.path}` }
+  const env = { CLAUDE_CONFIG_DIR: join(device.home, '.config/claude') }
+  const first = fromCheckout(device, source, [], await makeBundle(source), env)
+  assert.equal(first.code, 0, first.both)
+  const servers = JSON.parse(readFileSync(join(env.CLAUDE_CONFIG_DIR, '.claude.json'), 'utf8')).mcpServers
+  assert.deepEqual(servers, { context7: { type: 'stdio', ...mcp.context7, env: {} } })
+  for (const run of ['second', 'third']) {
+    const again = agentSetup(device, [], { env })
+    assert.equal(again.code, 0, `${run} run: ${again.both}`)
+  }
+  const next = await makeBundle(makeSource({ rules: 'rules v2\n', extraConfig: { mcp } }), '1.1.0')
+  const update = agentSetup(device, ['update'], { bundle: next, env })
+  assert.equal(update.code, 0, update.both)
+  assert.equal(claudeRules(device), 'rules v2\n')
+  assert.deepEqual(claude.calls(), ['mcp add -s user context7 -- echo hi'])
 })
 
 test('update with a cut-off file exits 1 and keeps the old copy', async () => {

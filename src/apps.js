@@ -6,8 +6,9 @@ export const APPS = {
     skills: '.claude/skills',
     rules: '.claude/CLAUDE.md',
     settings: { path: '.claude/settings.json', format: 'json' },
-    // A running Claude Code rewrites ~/.claude.json itself, so its own command edits it.
-    mcp: { path: '.claude.json', format: 'json', key: 'mcpServers', viaCommand: true },
+    // A running Claude Code rewrites ~/.claude.json itself, so its own command edits it. With CLAUDE_CONFIG_DIR set,
+    // the command keeps the file in that folder instead.
+    mcp: { path: '.claude.json', format: 'json', key: 'mcpServers', viaCommand: true, inFolder: '.claude.json' },
     folder: { variable: 'CLAUDE_CONFIG_DIR', path: '.claude' },
   },
   codex: {
