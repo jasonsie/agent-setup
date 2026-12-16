@@ -101,7 +101,13 @@ export function copyAside(from, to) {
   cpSync(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true })
 }
 
-export const removeLink = (path) => unlinkSync(path)
+// rmSync with force skips a link whose target is missing, so a link is unlinked by hand.
+export function removeAny(path) {
+  const stat = lstatOrNull(path)
+  if (!stat) return
+  if (stat.isDirectory()) rmSync(path, { recursive: true })
+  else unlinkSync(path)
+}
 
 const IGNORED_FILE = '.DS_Store'
 const IGNORED_FOLDER = '__pycache__'

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { linkAbove, look, fingerprint, treeChecksum, writeFileAtomic, makeFolders } from '../src/files.js'
+import { linkAbove, look, removeAny, fingerprint, treeChecksum, writeFileAtomic, makeFolders } from '../src/files.js'
 import { put, runnable, tempFolder } from './helpers.js'
 
 test('treeChecksum starts with sha256-tree: and repeats for the same files', () => {
@@ -76,4 +76,12 @@ test('makeFolders returns what it created, outermost first', () => {
   mkdirSync(join(home, 'a'))
   assert.deepEqual(makeFolders(home, join(home, 'a/b/c')), [join(home, 'a/b'), join(home, 'a/b/c')])
   assert.deepEqual(makeFolders(home, join(home, 'a/b/c')), [])
+})
+
+test('removeAny removes a link whose target is missing, a file and a folder', () => {
+  const home = tempFolder('home')
+  put(home, { 'f': 'x', 'd/inner': 'y' })
+  symlinkSync('/nowhere', join(home, 'l'))
+  for (const name of ['l', 'f', 'd', 'absent']) removeAny(join(home, name))
+  assert.deepEqual(readdirSync(home), [])
 })
