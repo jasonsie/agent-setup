@@ -85,7 +85,6 @@ test('a left file carries its earlier state, so the next run tries again', () =>
 test('a link at or above a settings file leaves it alone', () => {
   const { home, backups } = makeDevice()
   put(home, { 'elsewhere/real.json': '{}' })
-  put(home, { '.codex/x': '' })
   symlinkSync(join(home, 'elsewhere/real.json'), join(home, '.pi'))
   const part = planFor(home, backups, settingsOnly(SETTINGS))
   assert.ok(part.left.some((entry) => entry.path === join(home, '.pi/agent/settings.json')))
@@ -205,6 +204,26 @@ test('a context7 with other arguments, not ours, is left with a warning and exit
   assert.match(part.warnings[0], /Pi.*context7.*mcp\.json.*left as it is/)
   assert.deepEqual(part.left, [])
   assert.equal(part.state.mcp.pi, undefined)
+})
+
+test('a server we wrote that changed since, though still in the default, is warned about and its claim dropped', () => {
+  const { home, backups } = makeDevice()
+  const edited = '{"mcpServers":{"context7":{"command":"npx","args":["mine"]}}}'
+  put(home, { '.pi/agent/mcp.json': edited })
+  const state = { settings: {}, mcp: { pi: { path: '.pi/agent/mcp.json', servers: { context7: CONTEXT7 } } } }
+  const part = planFor(home, backups, withServer(), state)
+  assert.ok(!part.changes.some((c) => c.path === join(home, '.pi/agent/mcp.json')))
+  assert.equal(part.warnings.length, 1)
+  assert.deepEqual(part.left, [])
+  assert.equal(part.state.mcp.pi, undefined)
+})
+
+test('a write says which agents and what it changes', () => {
+  const { home, backups } = makeDevice()
+  const whys = Object.fromEntries(planFor(home, backups, withServer(SETTINGS)).changes.map((c) => [c.path.slice(home.length + 1), c.why]))
+  assert.equal(whys['.codex/config.toml'], 'settings and MCP servers for Codex')
+  assert.equal(whys['.pi/agent/mcp.json'], 'MCP servers for Pi')
+  assert.equal(whys['.pi/agent/settings.json'], 'settings for Pi')
 })
 
 test('a server leaving the default is removed when it is still ours, and left when changed since', () => {

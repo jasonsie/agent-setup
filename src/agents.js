@@ -98,7 +98,7 @@ function serversSection(id, app, path, wanted, state, claude) {
       const claimed = state.mcp[id]?.servers ?? {}
       const result = planServers({ app, live, wanted: wanted?.mcp ?? {}, claimed, path, claude })
       const entry = Object.keys(result.servers).length ? { path: app.mcp.path, servers: result.servers } : undefined
-      return { id, ...result, mcp: entry }
+      return { id, kind: 'MCP servers', ...result, mcp: entry }
     },
     carry(next) {
       if (state.mcp[id]) next.mcp[id] = state.mcp[id]
@@ -115,7 +115,7 @@ function settingsSection(id, app, path, wanted, state) {
       const entry = Object.keys(keys).length
         ? { path: app.settings.path, format: app.settings.format, keys, ...(Object.keys(was).length && { was }) }
         : undefined
-      return { id, edits, runs: [], left, warnings: [], settings: entry }
+      return { id, kind: 'settings', edits, runs: [], left, warnings: [], settings: entry }
     },
     carry(next) {
       if (state.settings[id]) next.settings[id] = state.settings[id]
@@ -154,6 +154,12 @@ function findExecutable(name, searchPath = '') {
   return undefined
 }
 
+function writeReason(planned) {
+  const editing = planned.filter((one) => one.edits.length)
+  const names = [...new Set(editing.map((one) => APPS[one.id].name))]
+  return `${[...new Set(editing.map((one) => one.kind))].join(' and ')} for ${names.join(' and ')}`
+}
+
 function planFile(path, { format, sections, readOnly }, { home, backups }, part, next) {
   const carryAll = (why) => {
     part.left.push({ path, why })
@@ -179,7 +185,7 @@ function planFile(path, { format, sections, readOnly }, { home, backups }, part,
     }
     if (written !== text) {
       part.changes.push({
-        do: 'write', path, why: 'settings', asks: false,
+        do: 'write', path, why: writeReason(planned), asks: false,
         ...(here.kind === 'file' && { backup: backupPathFor(backups, home, path) }),
         seen: fingerprint(here), data: Buffer.from(written), mode: here.kind === 'file' ? here.mode : NEW_FILE_MODE,
       })
