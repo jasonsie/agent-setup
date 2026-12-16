@@ -212,9 +212,9 @@ test('no tracked file outside vendor/ holds a path or a secret', () => {
 })
 
 test('the scan patterns match real values and not mentions', () => {
-  assert.ok(leaks['a home path'].test('/Users/someone/x'))
+  assert.ok(leaks['a home path'].test('/Users' + '/someone/x'))
   assert.ok(!leaks['a home path'].test('/Users/<name>'))
-  assert.ok(leaks['a homebrew path'].test('/opt/homebrew/bin/node'))
+  assert.ok(leaks['a homebrew path'].test('/opt/homebrew' + '/bin/node'))
   assert.ok(!leaks['a homebrew path'].test('/opt/homebrew paths'))
   assert.ok(leaks['an Anthropic key'].test('sk-ant-' + 'a'.repeat(24)))
   assert.ok(!leaks['an Anthropic key'].test('sk-ant-'))
