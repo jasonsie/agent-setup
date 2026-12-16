@@ -129,6 +129,38 @@ test('our file replaced by a link goes to left and keeps its entry', () => {
   assert.deepEqual(result.next.files['.claude/CLAUDE.md'], state.files['.claude/CLAUDE.md'])
 })
 
+// R40: a path that left the default and is no longer ours is named once, with its backup, then forgotten.
+test('on remove, a skill link the owner replaced with a folder is named once with its backup, then forgotten', () => {
+  const config = makeDefault({ tutor: {} })
+  const device = makeDevice()
+  put(device.home, { '.claude/skills/tutor/SKILL.md': 'the owner\'s first' })
+  const state = converged(config, device)
+  const link = join(device.home, '.claude/skills/tutor')
+  unlinkSync(link)
+  put(device.home, { '.claude/skills/tutor/SKILL.md': 'the owner\'s second' })
+  const removal = plan({ ...config, wanted: null, home: device.home, state, backups: join(device.backups, '..', 't2') })
+  assert.deepEqual(removal.left, [{ path: link, why: `no longer the link agent-setup made, so it stays; what was there before agent-setup is in ${state.links['.claude/skills/tutor'].backup}` }])
+  assert.equal(removal.next.links['.claude/skills/tutor'], undefined)
+  const again = plan({ ...config, wanted: null, home: device.home, state: removal.next, backups: join(device.backups, '..', 't3') })
+  assert.deepEqual(again.left, [])
+})
+
+test('on remove, a path under a folder that became a link is named once, to delete by hand, then forgotten', () => {
+  const config = makeDefault({ tutor: {} })
+  const device = makeDevice()
+  const state = converged(config, device)
+  const moved = join(device.home, '..', 'dotfiles claude')
+  mkdirSync(moved)
+  rmSync(join(device.home, '.claude'), { recursive: true })
+  symlinkSync(moved, join(device.home, '.claude'))
+  const removal = plan({ ...config, wanted: null, home: device.home, state, backups: join(device.backups, '..', 't2') })
+  const underLink = removal.left.filter((one) => one.path.startsWith(join(device.home, '.claude/')))
+  assert.deepEqual(underLink.map((one) => one.path.slice(device.home.length + 1)).sort(), ['.claude/CLAUDE.md', '.claude/skills/tutor'])
+  assert.ok(underLink.every((one) => one.why === `${join(device.home, '.claude')} is a link, so agent-setup does not touch it: delete it by hand if you no longer want it`))
+  assert.equal(removal.next.files['.claude/CLAUDE.md'], undefined)
+  assert.equal(removal.next.links['.claude/skills/tutor'], undefined)
+})
+
 test('our file deleted on the device: remove plans a restore of the original', () => {
   const config = makeDefault()
   const device = makeDevice()

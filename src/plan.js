@@ -121,14 +121,24 @@ function planLink(path, { target, why }, here, owned, ctx, part) {
   part.state.links[key] = { target, ...(backup && { backup }) }
 }
 
-function planRemoval(path, kind, entry, here, ctx, part) {
+function planRemoval(path, kind, entry, ctx, part) {
   let restore = entry.backup
   if (restore && !existsSync(restore)) {
     part.warnings.push(`backup ${restore} is gone, so ${path} is not restored`)
     restore = undefined
   }
+  const key = `${kind}:${relative(ctx.home, path)}`
+  // A path that is no longer ours is named once, with where the owner's original is, then forgotten, so that
+  // `remove` can finish.
+  const letGo = (why) => {
+    part.left.push({ path, why: restore ? `${why}; what was there before agent-setup is in ${restore}` : why })
+    part.dropped.add(key)
+  }
+  const linked = linkAbove(ctx.home, path)
+  if (linked) return letGo(`${linked}, so agent-setup does not touch it: delete it by hand if you no longer want it`)
+  const here = look(path)
   if (here.kind === 'absent') {
-    part.dropped.add(`${kind}:${relative(ctx.home, path)}`)
+    part.dropped.add(key)
     // Someone deleted our file or link; the owner's original is still worth giving back.
     if (restore) {
       part.changes.push({ do: 'remove', path, why: `${kind} left the default`, asks: true, seen: 'absent', restore })
@@ -136,12 +146,9 @@ function planRemoval(path, kind, entry, here, ctx, part) {
     return
   }
   const ours = kind === 'file' ? here.kind === 'file' : here.kind === 'link' && here.target === entry.target
-  if (!ours) {
-    part.left.push({ path, why: `no longer the ${kind} agent-setup made` })
-    return
-  }
+  if (!ours) return letGo(`no longer the ${kind} agent-setup made, so it stays`)
   const edited = kind === 'file' && here.hash !== entry.wrote
-  part.dropped.add(`${kind}:${relative(ctx.home, path)}`)
+  part.dropped.add(key)
   part.changes.push({
     do: 'remove', path, why: `${kind} left the default`, asks: true,
     ...(edited && { backup: backupPathFor(ctx.backups, ctx.home, path) }),
@@ -156,15 +163,18 @@ function planPlacement(ctx) {
   const { home, state } = ctx
   const { files, links, missingPlugins } = collectWanted(ctx, part)
   // A path that cannot be planned goes to left; its state entry is carried on below.
-  const guarded = (path, plan) => {
+  const caught = (path, plan) => {
     try {
-      const why = linkAbove(home, path)
-      if (why) part.left.push({ path, why })
-      else plan()
+      plan()
     } catch (error) {
       part.left.push({ path, why: error.message })
     }
   }
+  const guarded = (path, plan) => caught(path, () => {
+    const why = linkAbove(home, path)
+    if (why) part.left.push({ path, why })
+    else plan()
+  })
   for (const [path, file] of files) {
     guarded(path, () => planFile(path, file, look(path), state.files[relative(home, path)], ctx, part))
   }
@@ -173,12 +183,12 @@ function planPlacement(ctx) {
   }
   for (const [key, entry] of Object.entries(state.files)) {
     const path = join(home, key)
-    if (!files.has(path)) guarded(path, () => planRemoval(path, 'file', entry, look(path), ctx, part))
+    if (!files.has(path)) caught(path, () => planRemoval(path, 'file', entry, ctx, part))
   }
   for (const [key, entry] of Object.entries(state.links)) {
     const path = join(home, key)
     if (links.has(path) || missingPlugins.has(pluginOf(entry.target, home))) continue
-    guarded(path, () => planRemoval(path, 'link', entry, look(path), ctx, part))
+    caught(path, () => planRemoval(path, 'link', entry, ctx, part))
   }
   for (const [kind, table] of [['file', 'files'], ['link', 'links']]) {
     for (const [key, entry] of Object.entries(state[table])) {

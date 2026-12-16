@@ -240,6 +240,21 @@ test('check on a changed device exits 1 and changes no file', async () => {
   assert.deepEqual(snapshot(device.home), before)
 })
 
+// R40: remove is the way back, so a path the owner took over must not keep it from finishing.
+test('remove with a skill link replaced by the owner\'s folder ends on the second run and keeps the folder', async () => {
+  const { device } = await installed()
+  const skill = join(device.home, '.claude/skills/house-style')
+  unlinkSync(skill)
+  put(skill, { 'SKILL.md': 'mine\n' })
+  const first = agentSetup(device, ['remove'])
+  assert.equal(first.code, 1, first.both)
+  assert.match(first.out, /cannot: ~\/\.claude\/skills\/house-style - no longer the link agent-setup made, so it stays/)
+  const second = agentSetup(device, ['remove'])
+  assert.equal(second.code, 0, second.both)
+  assert.equal(readFileSync(join(skill, 'SKILL.md'), 'utf8'), 'mine\n')
+  assert.ok(!existsSync(share(device)))
+})
+
 test('remove gives back HOME as it was, plus the backups', async () => {
   const source = makeSource()
   const bundle = await makeBundle(source)
