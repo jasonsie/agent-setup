@@ -15,7 +15,7 @@ export const APPS = {
     command: 'codex',
     skills: '.agents/skills',
     rules: '.codex/AGENTS.md',
-    rulesOverride: '.codex/AGENTS.override.md',
+    rulesOverride: { path: '.codex/AGENTS.override.md' },
     settings: { path: '.codex/config.toml', format: 'toml' },
     mcp: { path: '.codex/config.toml', format: 'toml', key: 'mcp_servers' },
     folder: { variable: 'CODEX_HOME', path: '.codex' },
@@ -25,6 +25,8 @@ export const APPS = {
     command: 'pi',
     skills: '.agents/skills',
     rules: '.pi/agent/AGENTS.md',
+    // Pi ignores AGENTS.md when this file exists, even empty.
+    rulesOverride: { path: '.pi/agent/AGENTS.override.md', emptyHides: true },
     settings: { path: '.pi/agent/settings.json', format: 'json' },
     mcp: { path: '.pi/agent/mcp.json', format: 'json', key: 'mcpServers' },
     folder: { variable: 'PI_CODING_AGENT_DIR', path: '.pi/agent' },

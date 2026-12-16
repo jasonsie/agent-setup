@@ -179,7 +179,10 @@ test('the app table names the four agents', () => {
       assert.ok(!path.startsWith('/') && !path.startsWith('~'), `${id}: ${path}`)
     }
   }
-  assert.equal(APPS.codex.rulesOverride, '.codex/AGENTS.override.md')
+  assert.deepEqual(APPS.codex.rulesOverride, { path: '.codex/AGENTS.override.md' })
+  assert.deepEqual(APPS.pi.rulesOverride, { path: '.pi/agent/AGENTS.override.md', emptyHides: true })
+  assert.equal(APPS['claude-code'].rulesOverride, undefined)
+  assert.equal(APPS.antigravity.rulesOverride, undefined)
   assert.deepEqual(APPS.codex.folder, { variable: 'CODEX_HOME', path: '.codex' })
   assert.equal(APPS.codex.skills, APPS.pi.skills)
 })
