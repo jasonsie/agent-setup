@@ -154,3 +154,89 @@ export async function fetchPlugin({ source, commit, into, download = downloadCom
     rmSync(work, { recursive: true, force: true })
   }
 }
+
+// The commit a tag points to, from `git ls-remote` lines. An annotated tag lists its own object and the commit it
+// peels to (`^{}`), which wins.
+export function commitOfTag(listing, tag) {
+  const commits = new Map(listing.split('\n').filter(Boolean).map(line => line.split('\t').reverse()))
+  return commits.get(`refs/tags/${tag}^{}`) ?? commits.get(`refs/tags/${tag}`)
+}
+
+export async function resolveTag({ source, tag }) {
+  const { owner, repo } = parseSource(source)
+  if (!/^[A-Za-z0-9._+/-]+$/.test(tag ?? '')) throw new Error(`tag "${tag}" is not a plain tag name`)
+  const listing = execFileSync(
+    'git', ['ls-remote', `https://github.com/${owner}/${repo}`, `refs/tags/${tag}`, `refs/tags/${tag}^{}`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  const commit = commitOfTag(listing, tag)
+  if (!commit) throw new Error(`${source} has no tag ${tag}`)
+  return commit
+}
+
+// ---- config.json: replace one plugin's entry and nothing else
+
+function endOfValue(text, at) {
+  if (text[at] === '"') {
+    let i = at + 1
+    while (text[i] !== '"') i += text[i] === '\\' ? 2 : 1
+    return i + 1
+  }
+  if (text[at] === '{' || text[at] === '[') {
+    let depth = 0
+    for (let i = at; i < text.length; i++) {
+      if (text[i] === '"') i = endOfValue(text, i) - 1
+      else if (text[i] === '{' || text[i] === '[') depth++
+      else if ((text[i] === '}' || text[i] === ']') && --depth === 0) return i + 1
+    }
+  }
+  return at + /^[^,}\]\s]*/.exec(text.slice(at))[0].length
+}
+
+// Where the value of `key` starts, in the object that starts at `at`.
+function memberStart(text, at, key) {
+  let i = at + 1
+  for (;;) {
+    i += /^[\s,]*/.exec(text.slice(i))[0].length
+    if (text[i] !== '"') throw new Error(`config.json has no ${key}`)
+    const keyEnd = endOfValue(text, i)
+    const start = keyEnd + /^\s*:\s*/.exec(text.slice(keyEnd))[0].length
+    if (JSON.parse(text.slice(i, keyEnd)) === key) return start
+    i = endOfValue(text, start)
+  }
+}
+
+function entrySpan(text, name) {
+  const start = memberStart(text, memberStart(text, text.indexOf('{'), 'plugins'), name)
+  return [start, endOfValue(text, start)]
+}
+
+const inline = value => {
+  if (Array.isArray(value)) return `[${value.map(inline).join(', ')}]`
+  if (typeof value === 'object' && value !== null) {
+    return `{${Object.entries(value).map(([key, item]) => `${JSON.stringify(key)}: ${inline(item)}`).join(', ')}}`
+  }
+  return JSON.stringify(value)
+}
+
+function multiline(entry, indent) {
+  const lines = Object.entries(entry).map(([key, value]) => {
+    const reasons = Object.entries(key === 'accepted' ? value : {})
+    const body = reasons.length > 0
+      ? `{\n${reasons.map(([id, reason]) => `${indent}    ${JSON.stringify(id)}: ${JSON.stringify(reason)}`).join(',\n')}\n${indent}  }`
+      : inline(value)
+    return `${indent}  ${JSON.stringify(key)}: ${body}`
+  })
+  return `{\n${lines.join(',\n')}\n${indent}}`
+}
+
+export function rewriteEntry(text, name, change) {
+  const [start, end] = entrySpan(text, name)
+  const entry = JSON.parse(text.slice(start, end))
+  const next = change(entry)
+  if (JSON.stringify(next) === JSON.stringify(entry)) return text
+  const indent = /^[ \t]*/.exec(text.slice(text.lastIndexOf('\n', start) + 1))[0]
+  const wasMultiline = text.slice(start, end).includes('\n')
+  const written = wasMultiline || Object.keys(next.accepted ?? {}).length > 0 ? multiline(next, indent) : inline(next)
+  return text.slice(0, start) + written + text.slice(end)
+}
