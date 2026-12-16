@@ -4,7 +4,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
-import { loadDefault } from './config.js'
+import { ConfigError, loadDefault } from './config.js'
 import { scan } from './scan.js'
 
 const SOURCE = /^github:([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
@@ -341,4 +341,48 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
   const unexplained = Object.values(accepted).filter(reason => reason.trim() === '').length
   if (unexplained > 0) print(`Write a reason for each of the ${unexplained} finding(s) in config/config.json, or drop the plugin.`)
   return { commit, findings, accepted }
+}
+
+// What CI runs on every PR: re-fetches each outside plugin at its commit, scans every plugin, and lists what
+// stops the merge. Each plugin's trouble is listed, and the others still checked.
+export async function checkAll({ root, resolveTag: resolve = resolveTag, download = downloadCommit }) {
+  let plugins
+  try {
+    ;({ plugins } = loadDefault(root))
+  } catch (error) {
+    if (error instanceof ConfigError) return [{ plugin: 'config', why: error.message }]
+    throw error
+  }
+  const problems = []
+  const skillOwners = new Map()
+  for (const [name, plugin] of Object.entries(plugins)) {
+    const fail = why => problems.push({ plugin: name, why })
+    const folder = join(root, 'plugins', name)
+    if (plugin.source) {
+      if (!plugin.commit) {
+        fail('has no commit: run plugin approve')
+        continue
+      }
+      try {
+        const current = await resolve({ source: plugin.source, tag: plugin.tag })
+        if (current !== plugin.commit) fail(`tag ${plugin.tag} now points to ${current}, not the approved ${plugin.commit}`)
+        await fetchPlugin({ source: plugin.source, commit: plugin.commit, into: folder, download })
+      } catch (error) {
+        fail(`cannot be checked: ${error.message}`)
+        continue
+      }
+    }
+    const found = new Map(scan(folder).map(finding => [finding.id, finding]))
+    for (const [id, finding] of found) {
+      if (!plugin.accepted[id]?.trim()) fail(`finding with no reason: ${id} (${finding.where}: ${finding.text.trim().slice(0, 100)})`)
+    }
+    for (const id of Object.keys(plugin.accepted)) {
+      if (!found.has(id)) fail(`accepted finding no longer exists: ${id}`)
+    }
+    for (const skill of plugin.source ? skillNamesIn(folder) : [name]) {
+      if (skillOwners.has(skill)) fail(`skill name "${skill}" is also in plugin "${skillOwners.get(skill)}"`)
+      else skillOwners.set(skill, name)
+    }
+  }
+  return problems
 }

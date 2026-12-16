@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, symlinkSync, chmodSync, lstatSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fetchPlugin, rewriteEntry, commitOfTag, approve } from '../src/approve.js'
+import { fetchPlugin, rewriteEntry, commitOfTag, approve, checkAll } from '../src/approve.js'
 import { loadDefault } from '../src/config.js'
 
 const COMMIT = 'a'.repeat(40)
@@ -318,4 +319,90 @@ test('approve refuses a skill name another plugin already has, and leaves config
 
 test('approve names a plugin that is not in the default', async t => {
   await assert.rejects(approve({ root: rootWith(t), name: 'nope', ...networkOf(t, {}, {}) }), /nope/)
+})
+
+// ---- checkAll
+
+const IDS = { r: `skips-safety a/SKILL.md ${createHash('sha256').update(RISKY).digest('hex').slice(0, 12)}` }
+
+function approvedConfig(accepted, commit = COMMIT) {
+  return CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${commit}", "accepted": ${JSON.stringify(accepted)}}`)
+    .replace('"agents": ["codex", "pi", "antigravity"]', `"agents": ["codex", "pi", "antigravity"], "commit": "${COMMIT}"`)
+}
+
+const cleanRepo = { 'skills/m/SKILL.md': SKILL('m') }
+function checking(t, config, { outside = risky(), tags = { 'github:o/r#v1': COMMIT, 'github:o/m#v2': COMMIT }, own } = {}) {
+  const root = rootWith(t, config, own)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: outside, [`github:o/m@${COMMIT}`]: cleanRepo }, tags)
+  return checkAll({ root, resolveTag: network.resolveTag, download: network.download })
+}
+
+test('checkAll passes when every plugin is approved and every finding has a reason', async t => {
+  assert.deepEqual(await checking(t, approvedConfig({ [IDS.r]: 'says --no-verify is not the fix' })), [])
+})
+
+test('checkAll fetches at the commit, not the tag', async t => {
+  const root = rootWith(t, approvedConfig({ [IDS.r]: 'why' }))
+  const asked = []
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky(), [`github:o/m@${COMMIT}`]: cleanRepo }, { 'github:o/r#v1': COMMIT, 'github:o/m#v2': COMMIT })
+  await checkAll({ root, resolveTag: network.resolveTag, download: async request => { asked.push(request.commit); return network.download(request) } })
+  assert.deepEqual(asked, [COMMIT, COMMIT])
+})
+
+test('checkAll fails on a tag that moved', async t => {
+  const problems = await checking(t, approvedConfig({ [IDS.r]: 'why' }), { tags: { 'github:o/r#v1': COMMIT_2, 'github:o/m#v2': COMMIT } })
+  assert.equal(problems.length, 1)
+  assert.equal(problems[0].plugin, 'outside')
+  assert.match(problems[0].why, new RegExp(`v1.*${COMMIT_2}.*${COMMIT}`))
+})
+
+test('checkAll fails on an outside plugin with no commit', async t => {
+  const problems = await checking(t, CONFIG)
+  assert.deepEqual(problems.map(problem => problem.plugin).sort(), ['multi', 'outside'])
+  assert.match(problems[0].why, /no commit/)
+})
+
+test('checkAll fails on a finding with no reason, blank or spaces', async t => {
+  for (const reason of ['', '  ']) {
+    const problems = await checking(t, approvedConfig({ [IDS.r]: reason }))
+    assert.equal(problems.length, 1)
+    assert.match(problems[0].why, new RegExp(`no reason.*${IDS.r}`))
+  }
+  assert.match((await checking(t, approvedConfig({})))[0].why, /no reason/)
+})
+
+test('checkAll fails on an accepted finding that no longer exists', async t => {
+  const problems = await checking(t, approvedConfig({ [IDS.r]: 'why', 'skips-safety a/SKILL.md 000000000000': 'old' }))
+  assert.equal(problems.length, 1)
+  assert.match(problems[0].why, /no longer exists.*000000000000/)
+})
+
+test('checkAll scans your own plugins too', async t => {
+  const own = { 'house-style': SKILL('house-style'), tutor: `${SKILL('tutor')}${RISKY}\n` }
+  const problems = await checking(t, approvedConfig({ [IDS.r]: 'why' }), { own })
+  assert.deepEqual(problems.map(problem => problem.plugin), ['tutor'])
+})
+
+test('checkAll reports a failed fetch and goes on with the other plugins', async t => {
+  const root = rootWith(t, approvedConfig({ [IDS.r]: 'why' }))
+  const network = networkOf(t, { [`github:o/m@${COMMIT}`]: cleanRepo }, { 'github:o/r#v1': COMMIT, 'github:o/m#v2': COMMIT })
+  const download = async request => {
+    if (request.source === 'github:o/r') throw new Error('HTTP 404')
+    return network.download(request)
+  }
+  const problems = await checkAll({ root, resolveTag: network.resolveTag, download })
+  assert.deepEqual(problems.map(problem => problem.plugin), ['outside'])
+  assert.match(problems[0].why, /HTTP 404/)
+})
+
+test('checkAll fails on a skill name that two plugins share', async t => {
+  const problems = await checking(t, approvedConfig({ [IDS.r]: 'why' }), { outside: { 'skills/tutor/SKILL.md': SKILL('tutor') } })
+  assert.ok(problems.some(problem => /"tutor"/.test(problem.why)), JSON.stringify(problems))
+})
+
+test('checkAll reports a config that does not load', async t => {
+  const root = rootWith(t, '{"plugins": {"x": {"source": "github:o/r"}}}')
+  const problems = await checkAll({ root })
+  assert.equal(problems.length, 1)
+  assert.match(problems[0].why, /x.*tag/)
 })
