@@ -5,6 +5,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { ConfigError, loadDefault } from './config.js'
+import { treeChecksum } from './files.js'
 import { escapeControls, scan } from './scan.js'
 
 const SOURCE = /^github:([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
@@ -306,7 +307,7 @@ async function showChanges({ source, earlier, commit, folder, download, print })
 }
 
 // Fetches an outside plugin at its tag's commit (or reads your own), scans it, shows what a person must read, and
-// records the commit and the findings in config.json.
+// records the commit, the checksum of the files kept, and the findings in config.json.
 export async function approve({ root, name, resolveTag: resolve = resolveTag, download = downloadCommit, print: show = console.log }) {
   // Plugin text reaches the owner's terminal only with its control characters escaped.
   const print = line => show(escapeControls(line))
@@ -315,9 +316,12 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
   if (!plugin) throw new Error(`no plugin named ${name} in config/config.json`)
   const folder = join(root, 'plugins', name)
   let commit
+  let checksum
   if (plugin.source) {
     commit = await resolve({ source: plugin.source, tag: plugin.tag })
     await fetchPlugin({ source: plugin.source, commit, into: folder, download })
+    // The same commit can give other bytes (GitHub's archives apply export-subst), so what is scanned here is pinned.
+    checksum = treeChecksum(folder)
     const taken = namesTakenBy(root, plugins, name)
     for (const skill of skillNamesIn(folder)) {
       if (taken.has(skill)) throw new Error(`skill name "${skill}" is already taken by plugin "${taken.get(skill)}"`)
@@ -334,9 +338,10 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
   const after = rewriteEntry(before, name, entry => {
     const next = {}
     for (const [key, value] of Object.entries(entry)) {
-      next[key] = key === 'commit' ? (commit ?? value) : key === 'accepted' ? accepted : value
+      next[key] = key === 'commit' ? (commit ?? value) : key === 'checksum' ? (checksum ?? value) : key === 'accepted' ? accepted : value
     }
     if (commit && !('commit' in next)) next.commit = commit
+    if (checksum && !('checksum' in next)) next.checksum = checksum
     if (!('accepted' in next) && findings.length > 0) next.accepted = accepted
     return next
   })
@@ -350,7 +355,7 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
   }
   const unexplained = Object.values(accepted).filter(reason => reason.trim() === '').length
   if (unexplained > 0) print(`Write a reason for each of the ${unexplained} finding(s) in config/config.json, or drop the plugin.`)
-  return { commit, findings, accepted }
+  return { commit, checksum, findings, accepted }
 }
 
 // What CI runs on every PR: re-fetches each outside plugin at its commit, scans every plugin, and lists what
@@ -381,6 +386,9 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
         fail(`cannot be checked: ${error.message}`)
         continue
       }
+      const fetched = treeChecksum(folder)
+      if (!plugin.checksum) fail('has no checksum: run plugin approve')
+      else if (fetched !== plugin.checksum) fail(`its files at ${plugin.commit} have checksum ${fetched}, not the approved ${plugin.checksum}`)
     }
     const found = new Map(scan(folder).map(finding => [finding.id, finding]))
     for (const [id, finding] of found) {

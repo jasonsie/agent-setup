@@ -32,11 +32,16 @@ export async function build({ root, version, out, download = downloadCommit }) {
       const into = join(folder, 'plugins', name)
       if (plugin.source) {
         if (!plugin.commit) throw new Error(`plugin ${name} has no commit: run plugin approve`)
+        if (!plugin.checksum) throw new Error(`plugin ${name} has no checksum: run plugin approve`)
         await fetchPlugin({ source: plugin.source, commit: plugin.commit, into, download })
       } else {
         cpSync(join(root, 'plugins', name), into, { recursive: true, verbatimSymlinks: true })
       }
       checksums[name] = treeChecksum(into)
+      // Only the bytes CI scanned go in the bundle.
+      if (plugin.source && checksums[name] !== plugin.checksum) {
+        throw new Error(`plugin ${name}: its files at ${plugin.commit} have checksum ${checksums[name]}, not the approved ${plugin.checksum}`)
+      }
     }
     writeFileSync(join(folder, 'build.json'), JSON.stringify({ version, plugins: checksums }, null, 2) + '\n')
     mkdirSync(join(resolve(out), '..'), { recursive: true })

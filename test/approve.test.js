@@ -6,7 +6,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSyn
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fetchPlugin, rewriteEntry, commitOfTag, approve, checkAll } from '../src/approve.js'
+import { build } from '../src/bundle.js'
 import { loadDefault } from '../src/config.js'
+import { treeChecksum } from '../src/files.js'
 
 const COMMIT = 'a'.repeat(40)
 
@@ -42,6 +44,19 @@ function treeOf(folder, prefix = '') {
 }
 
 const SKILL = name => `---\nname: ${name}\n---\nbody\n`
+
+// The checksum approve records for these files: that of the files fetchPlugin keeps.
+async function checksumOf(files) {
+  const cleanups = []
+  const scratch = { after: cleanup => cleanups.push(cleanup) }
+  try {
+    const into = join(tempFolder(scratch), 'out')
+    await fetchPlugin({ source: 'github:o/r', commit: COMMIT, into, download: downloading(tarballOf(scratch, files)) })
+    return treeChecksum(into)
+  } finally {
+    for (const cleanup of cleanups) cleanup()
+  }
+}
 
 async function fetched(t, files, extra = {}) {
   const into = join(tempFolder(t), 'out')
@@ -272,6 +287,17 @@ test('approve at a new commit keeps reasons still needed, drops the gone, and sh
   assert.match(shown, new RegExp(`https://github.com/o/r/compare/${COMMIT}\\.\\.\\.${COMMIT_2}`))
 })
 
+// R42: the checksum ties the bytes CI scanned to the bytes the release bundles.
+test('approve records the checksum of the files it kept, after the commit', async t => {
+  const root = rootWith(t)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky() }, { 'github:o/r#v1': COMMIT })
+  const result = await approve({ root, name: 'outside', ...network })
+  const entry = entryOf(root, 'outside')
+  assert.equal(entry.checksum, await checksumOf(risky()))
+  assert.equal(result.checksum, entry.checksum)
+  assert.deepEqual(Object.keys(entry), ['source', 'tag', 'commit', 'checksum', 'accepted'])
+})
+
 test('approve keeps the reason of a finding that is still there', async t => {
   const root = rootWith(t)
   const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky() }, { 'github:o/r#v1': COMMIT })
@@ -287,8 +313,9 @@ test('approve adds no accepted key when nothing was found, and keeps a multi-lin
   const clean = { 'skills/a/SKILL.md': SKILL('a') }
   const network = networkOf(t, { [`github:o/m@${COMMIT}`]: clean }, { 'github:o/m#v2': COMMIT })
   await approve({ root, name: 'multi', ...network })
-  assert.deepEqual(entryOf(root, 'multi'), { source: 'github:o/m', tag: 'v2', agents: ['codex', 'pi', 'antigravity'], commit: COMMIT })
-  assert.match(configOf(root), /"multi": \{\n {6}"source": "github:o\/m",\n {6}"tag": "v2",\n {6}"agents": \["codex", "pi", "antigravity"\],\n {6}"commit": "a+"\n {4}\}\n/)
+  const checksum = await checksumOf(clean)
+  assert.deepEqual(entryOf(root, 'multi'), { source: 'github:o/m', tag: 'v2', agents: ['codex', 'pi', 'antigravity'], commit: COMMIT, checksum })
+  assert.match(configOf(root), /"multi": \{\n {6}"source": "github:o\/m",\n {6}"tag": "v2",\n {6}"agents": \["codex", "pi", "antigravity"\],\n {6}"commit": "a+",\n {6}"checksum": "sha256-tree:[0-9a-f]{64}"\n {4}\}\n/)
   assert.ok(configOf(root).startsWith(CONFIG.slice(0, CONFIG.indexOf('    "multi"'))))
 })
 
@@ -325,12 +352,13 @@ test('approve names a plugin that is not in the default', async t => {
 
 const IDS = { r: `skips-safety a/SKILL.md ${createHash('sha256').update(RISKY).digest('hex').slice(0, 32)}` }
 
-function approvedConfig(accepted, commit = COMMIT) {
-  return CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${commit}", "accepted": ${JSON.stringify(accepted)}}`)
-    .replace('"agents": ["codex", "pi", "antigravity"]', `"agents": ["codex", "pi", "antigravity"], "commit": "${COMMIT}"`)
-}
-
 const cleanRepo = { 'skills/m/SKILL.md': SKILL('m') }
+const CHECKSUMS = { r: await checksumOf(risky()), m: await checksumOf(cleanRepo) }
+
+function approvedConfig(accepted, commit = COMMIT) {
+  return CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${commit}", "checksum": "${CHECKSUMS.r}", "accepted": ${JSON.stringify(accepted)}}`)
+    .replace('"agents": ["codex", "pi", "antigravity"]', `"agents": ["codex", "pi", "antigravity"], "commit": "${COMMIT}", "checksum": "${CHECKSUMS.m}"`)
+}
 function checking(t, config, { outside = risky(), tags = { 'github:o/r#v1': COMMIT, 'github:o/m#v2': COMMIT }, own } = {}) {
   const root = rootWith(t, config, own)
   const network = networkOf(t, { [`github:o/r@${COMMIT}`]: outside, [`github:o/m@${COMMIT}`]: cleanRepo }, tags)
@@ -360,6 +388,31 @@ test('checkAll fails on an outside plugin with no commit', async t => {
   const problems = await checking(t, CONFIG)
   assert.deepEqual(problems.map(problem => problem.plugin).sort(), ['multi', 'outside'])
   assert.match(problems[0].why, /no commit/)
+})
+
+test('checkAll fails an outside plugin that has a commit but no checksum', async t => {
+  const problems = await checking(t, approvedConfig({ [IDS.r]: 'why' }).replace(`, "checksum": "${CHECKSUMS.r}"`, ''))
+  assert.deepEqual(problems, [{ plugin: 'outside', why: 'has no checksum: run plugin approve' }])
+})
+
+test('checkAll fails on a changed byte at the same commit', async t => {
+  const changed = { 'skills/a/SKILL.md': `${SKILL('a').replace('body', 'bodY')}${RISKY}\n` }
+  const problems = await checking(t, approvedConfig({ [IDS.r]: 'why' }), { outside: changed })
+  assert.deepEqual(problems.map(problem => problem.plugin), ['outside'])
+  assert.match(problems[0].why, new RegExp(`checksum sha256-tree:[0-9a-f]{64}, not the approved ${CHECKSUMS.r}`))
+})
+
+test('build refuses an outside plugin whose fetched files differ from the approved checksum', async t => {
+  const root = rootWith(t, approvedConfig({ [IDS.r]: 'why' }))
+  writeFileSync(join(root, 'package.json'), '{"name": "agent-setup", "version": "0.0.0"}\n')
+  const out = join(tempFolder(t), 'agent-setup.tgz')
+  const changed = { 'skills/a/SKILL.md': `${SKILL('a').replace('body', 'bodY')}${RISKY}\n` }
+  const altered = networkOf(t, { [`github:o/r@${COMMIT}`]: changed, [`github:o/m@${COMMIT}`]: cleanRepo }, {})
+  await assert.rejects(build({ root, version: '1.0.0', out, download: altered.download }), /outside.*checksum/)
+  assert.ok(!existsSync(out))
+  const same = networkOf(t, { [`github:o/r@${COMMIT}`]: risky(), [`github:o/m@${COMMIT}`]: cleanRepo }, {})
+  await build({ root, version: '1.0.0', out, download: same.download })
+  assert.ok(existsSync(out))
 })
 
 test('checkAll fails on a finding with no reason, blank or spaces', async t => {

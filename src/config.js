@@ -11,7 +11,7 @@ export class ConfigError extends Error {
 
 const AGENT_IDS = Object.keys(APPS)
 const TOP_LEVEL_FIELDS = ['settings', 'mcp', 'plugins']
-const PLUGIN_FIELDS = ['needs', 'agents', 'source', 'tag', 'commit', 'accepted']
+const PLUGIN_FIELDS = ['needs', 'agents', 'source', 'tag', 'commit', 'checksum', 'accepted']
 const MCP_FIELDS = ['command', 'args']
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
@@ -72,7 +72,7 @@ function loadPlugins(plugins, root) {
     if (!NAME.test(name)) fail(`plugin name "${name}" is not a plain name`)
     if (!isObject(plugin)) fail(`plugin "${name}" must be an object`)
     checkFields(plugin, PLUGIN_FIELDS, `plugin "${name}"`)
-    const { needs = [], agents = AGENT_IDS, accepted = {}, source, tag, commit } = plugin
+    const { needs = [], agents = AGENT_IDS, accepted = {}, source, tag, commit, checksum } = plugin
     if (!isStringList(needs)) fail(`plugin "${name}" needs must be a list of names`)
     if (!isStringList(agents)) fail(`plugin "${name}" agents must be a list of agents`)
     for (const agent of agents) {
@@ -85,11 +85,11 @@ function loadPlugins(plugins, root) {
       fail(`plugin "${name}" accepted must map each finding to a reason`)
     }
     if (source !== undefined && tag === undefined) fail(`plugin "${name}" has a source but no tag`)
-    if (source === undefined && (tag !== undefined || commit !== undefined)) {
-      fail(`plugin "${name}" has a tag or commit but no source`)
+    if (source === undefined && (tag !== undefined || commit !== undefined || checksum !== undefined)) {
+      fail(`plugin "${name}" has a tag, commit or checksum but no source`)
     }
     result[name] = { needs, agents, accepted }
-    for (const [field, value] of Object.entries({ source, tag, commit })) {
+    for (const [field, value] of Object.entries({ source, tag, commit, checksum })) {
       if (value === undefined) continue
       if (typeof value !== 'string') fail(`plugin "${name}" ${field} must be a string`)
       result[name][field] = value
