@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { apply } from '../src/apply.js'
 import { planAgents } from '../src/agents.js'
+import { plan } from '../src/plan.js'
 import { readKeys } from '../src/settings.js'
-import { makeDevice, put, tempFolder } from './helpers.js'
+import { makeDefault, makeDevice, put, tempFolder } from './helpers.js'
 
 const NONE = { settings: {}, mcp: {} }
 const SETTINGS = {
@@ -272,4 +273,38 @@ test('a server already there and equal is not claimed', () => {
   const part = planFor(home, backups, withServer())
   assert.equal(part.state.mcp.pi, undefined)
   assert.ok(part.state.mcp.antigravity)
+})
+
+test('plan() adds the agents\' changes and state to the placement\'s, with env passed on', () => {
+  const { root, wanted } = makeDefault({ tutor: {} })
+  wanted.settings = SETTINGS
+  wanted.mcp = { context7: CONTEXT7 }
+  const { home, backups } = makeDevice()
+  const { claude, env } = fakeClaude()
+  const result = plan({ wanted, root, home, state: { version: 1, files: {}, links: {}, settings: {}, mcp: {} }, backups, env })
+  assert.ok(result.changes.some((c) => c.do === 'write' && c.path === join(home, '.claude/CLAUDE.md')))
+  assert.ok(result.changes.some((c) => c.do === 'write' && c.path === join(home, '.pi/agent/settings.json')))
+  assert.ok(result.changes.some((c) => c.do === 'run' && c.argv[0] === claude))
+  assert.deepEqual(result.next.settings.pi.keys, SETTINGS.pi)
+  assert.deepEqual(result.next.mcp.codex.servers, { context7: CONTEXT7 })
+  assert.deepEqual(result.next.mcp['claude-code'].servers, { context7: CONTEXT7 })
+})
+
+test('plan() runs with no env: no claude is found and no folder variable is read', () => {
+  const { root, wanted } = makeDefault()
+  wanted.mcp = { context7: CONTEXT7 }
+  const { home, backups } = makeDevice()
+  const result = plan({ wanted, root, home, state: undefined, backups })
+  assert.ok(!result.changes.some((c) => c.do === 'run'))
+  assert.deepEqual(result.warnings, [])
+})
+
+test('CODEX_HOME elsewhere, and an AGENTS.override.md with content, each give a warning naming it', () => {
+  const { root, wanted } = makeDefault()
+  const { home, backups } = makeDevice()
+  put(home, { '.codex/AGENTS.override.md': 'use other rules\n' })
+  const { warnings } = plan({ wanted, root, home, state: undefined, backups, env: { CODEX_HOME: '/elsewhere/codex' } })
+  assert.equal(warnings.length, 2)
+  assert.ok(warnings.some((w) => /AGENTS\.override\.md/.test(w)))
+  assert.ok(warnings.some((w) => /CODEX_HOME.*\/elsewhere\/codex/.test(w)))
 })

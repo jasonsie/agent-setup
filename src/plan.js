@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { planAgents } from './agents.js'
 import { APPS } from './apps.js'
 import { backupPathFor, fingerprint, linkAbove, look, sha256 } from './files.js'
 
@@ -203,10 +204,14 @@ function combine(state, parts) {
   return result
 }
 
-export function plan({ wanted, root, home, state, backups }) {
+// `env` stands in for process.env, which this module never reads.
+export function plan({ wanted, root, home, state, backups, env = {} }) {
   if (!backups) throw new Error('plan needs the backups folder that apply will use')
   const known = structuredClone({
     files: state?.files ?? {}, links: state?.links ?? {}, settings: state?.settings ?? {}, mcp: state?.mcp ?? {},
   })
-  return combine(known, [planPlacement({ wanted, root, home, state: known, backups })])
+  return combine(known, [
+    planPlacement({ wanted, root, home, state: known, backups }),
+    planAgents({ wanted, home, state: known, env, backups }),
+  ])
 }
