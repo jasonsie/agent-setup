@@ -1,13 +1,86 @@
 name: ci
+
 on:
   push:
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
 jobs:
   test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, node: 24 }
+          - { os: macos-latest, node: 24 }
+          - { os: ubuntu-latest, node: 20 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --test
+
+  plugin-check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test
+      - run: node bin/agent-setup.js plugin check
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, plugin-check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # Releases are numbered by run, so two at once could publish out of order.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node bin/agent-setup.js build 1.${{ github.run_number }}.0
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v1.${{ github.run_number }}.0"
+          gh release create "$tag" agent-setup.tgz --target "$GITHUB_SHA" --generate-notes
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  verify-release:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: First run from GitHub, as a new device would
+        run: |
+          npx -y github:jasonsie/agent-setup
+          "$HOME/.local/bin/agent-setup" check
+      - name: Same release, unpacked, with no network
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          work="$(mktemp -d)"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern agent-setup.tgz --dir "$work"
+          tar -xzf "$work/agent-setup.tgz" -C "$work"
+          device_home="$(mktemp -d)"
+          # unshare -n needs root; sudo -u drops back to this user, so the run is not root.
+          offline() {
+            sudo unshare -n -- sudo -u "$USER" env "HOME=$device_home" "PATH=$(dirname "$(command -v node)"):/usr/bin:/bin" "$@"
+          }
+          offline node "$work/package/bin/agent-setup.js"
+          offline node "$work/package/bin/agent-setup.js" check
