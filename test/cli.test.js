@@ -58,7 +58,7 @@ function makeDevice({ npm = true, home: given } = {}) {
   const home = given ?? join(tempFolder('home'), 'my home')
   mkdirSync(home, { recursive: true })
   const path = [toolsOn(npm ? ['node', 'tar', 'npm'] : ['node', 'tar']), join(home, '.local/bin')].join(':')
-  return { home, path, npmCache: tempFolder('npm cache') }
+  return { home, path }
 }
 
 function agentSetup(device, args, { bundle, tool, fetched } = {}) {
@@ -66,7 +66,6 @@ function agentSetup(device, args, { bundle, tool, fetched } = {}) {
     encoding: 'utf8',
     env: {
       HOME: device.home, PATH: device.path, TMPDIR: process.env.TMPDIR ?? '/tmp',
-      npm_config_cache: device.npmCache, npm_config_update_notifier: 'false',
       ...(bundle && { AGENT_SETUP_BUNDLE: bundle }), ...(fetched && { AGENT_SETUP_FETCHED: '1' }),
     },
   })
@@ -326,5 +325,15 @@ test('a settings file saved while the run waits for Enter stops the run and lose
   assert.equal(claudeRules(device), 'my own edit\n')
   assert.equal(current(device), before)
   assert.equal(readdirSync(share(device)).filter((name) => name !== 'current').length, 1)
+})
+
+test('check downloads into a folder of its own and leaves nothing under ~/.npm', async () => {
+  const source = makeSource()
+  const bundle = await makeBundle(source)
+  const device = makeDevice()
+  const before = snapshot(device.home)
+  const result = fromCheckout(device, source, ['check'], bundle)
+  assert.equal(result.code, 1, result.both)
+  assert.deepEqual(snapshot(device.home), before)
 })
 

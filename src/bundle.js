@@ -93,8 +93,10 @@ function releaseUrl(repository, version) {
 export function fetchBundle({ repository, version, env = process.env }) {
   const source = env.AGENT_SETUP_BUNDLE ? resolve(env.AGENT_SETUP_BUNDLE) : releaseUrl(repository, version)
   const work = mkdtempSync(join(tmpdir(), 'agent-setup-bundle-'))
+  // npm's cache goes in the work folder, so a run that only reads (check) leaves nothing under ~/.npm.
+  const npmEnv = { ...env, npm_config_cache: join(work, 'npm-cache'), npm_config_update_notifier: 'false' }
   try {
-    execFileSync('npm', ['pack', source, '--prefer-online', '--ignore-scripts', '--loglevel=error'], { cwd: work, stdio: 'pipe', env })
+    execFileSync('npm', ['pack', source, '--prefer-online', '--ignore-scripts', '--loglevel=error'], { cwd: work, stdio: 'pipe', env: npmEnv })
     const packed = readdirSync(work).filter((name) => name.endsWith('.tgz'))
     if (packed.length !== 1) throw new Error('npm pack did not make one file')
     execFileSync('tar', ['-xzf', join(work, packed[0]), '-C', work], { stdio: 'pipe', env: TAR_ENV })
