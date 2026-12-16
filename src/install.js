@@ -1,11 +1,12 @@
 import { cpSync, lstatSync, readFileSync, readlinkSync, rmdirSync, symlinkSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { linkAbove, look, makeFolders, removeAny, replaceLink, writeFileAtomic } from './files.js'
 
 const SHARE = '.local/share/agent-setup'
 const BIN_FOLDER = '.local/bin'
 const STATE_FOLDER = '.local/state/agent-setup'
 const STATE_MODE = 0o600
+const COPY_NAME = /^[0-9A-Za-z][0-9A-Za-z.+-]*-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ(?:-\d+)?$/
 
 export const paths = (home) => ({
   share: join(home, SHARE),
@@ -76,7 +77,7 @@ export function installSelf({ root, home, version, now = new Date() }) {
   if (why) throw new Error(`${why}, so nothing is written`)
   const earlier = lstatOrNull(where.current)
   if (earlier && !earlier.isSymbolicLink()) throw new Error(`${where.current} is not a link`)
-  const previous = earlier ? basename(readlinkSync(where.current)) : undefined
+  const previous = earlier ? readlinkSync(where.current) : undefined // kept whole, so undo restores exactly it
   const created = [...makeFolders(home, where.share), ...makeFolders(home, where.binFolder)]
   const name = freeName(where.share, `${version}-${stamp(now)}`)
   const folder = join(where.share, name)
@@ -112,7 +113,10 @@ export function installSelf({ root, home, version, now = new Date() }) {
   }
 
   function done() {
-    if (previous && previous !== name && !previous.includes('/') && previous !== 'current') removeAny(join(where.share, previous))
+    // Only a copy this tool made goes: a direct child named <version>-<time>, never what a hand-made link points at.
+    if (!previous) return
+    const old = resolve(where.share, previous)
+    if (dirname(old) === where.share && old !== folder && COPY_NAME.test(basename(old))) removeAny(old)
   }
 
   return { folder, left, undo, done }

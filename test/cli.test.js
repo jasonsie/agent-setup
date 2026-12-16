@@ -337,3 +337,31 @@ test('check downloads into a folder of its own and leaves nothing under ~/.npm',
   assert.deepEqual(snapshot(device.home), before)
 })
 
+test('a hand-made current link to .. loses nothing when the run switches it', async () => {
+  const { device } = await installed()
+  const old = current(device)
+  writeFileSync(join(share(device), '../keep'), 'mine\n')
+  unlinkSync(join(share(device), 'current'))
+  symlinkSync('..', join(share(device), 'current'))
+  const next = await makeBundle(makeSource({ rules: 'rules v2\n' }), '1.1.0')
+  const result = agentSetup(device, ['update'], { bundle: next, tool: join(share(device), old, 'bin/agent-setup.js') })
+  assert.equal(result.code, 0, result.both)
+  assert.equal(readFileSync(join(share(device), '../keep'), 'utf8'), 'mine\n')
+  assert.ok(existsSync(join(share(device), old)))
+  assert.match(current(device), /^1\.1\.0-/)
+})
+
+test('a failed apply puts back a current link that pointed at an absolute path', async () => {
+  const { device } = await installed()
+  const old = join(share(device), current(device))
+  unlinkSync(join(share(device), 'current'))
+  symlinkSync(old, join(share(device), 'current'))
+  const next = await makeBundle(makeSource({ rules: 'rules v2\n' }), '1.1.0')
+  chmodSync(join(device.home, '.claude'), 0o555)
+  try {
+    assert.equal(agentSetup(device, ['update'], { bundle: next, tool: join(old, 'bin/agent-setup.js') }).code, 1)
+  } finally {
+    chmodSync(join(device.home, '.claude'), 0o755)
+  }
+  assert.equal(current(device), old)
+})
