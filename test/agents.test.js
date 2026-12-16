@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync, statSync, symlinkSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { apply } from '../src/apply.js'
 import { planAgents } from '../src/agents.js'
 import { readKeys } from '../src/settings.js'
-import { makeDevice, put } from './helpers.js'
+import { makeDevice, put, tempFolder } from './helpers.js'
 
 const NONE = { settings: {}, mcp: {} }
 const SETTINGS = {
@@ -138,4 +139,137 @@ test('CODEX_HOME pointing elsewhere is warned about; pointing at the home path i
   assert.match(elsewhere.warnings[0], /CODEX_HOME.*\/somewhere\/codex.*~\/\.codex/)
   const same = planFor(home, backups, settingsOnly({}), NONE, { CODEX_HOME: join(home, '.codex') + '/' })
   assert.deepEqual(same.warnings, [])
+})
+
+const CONTEXT7 = { command: 'npx', args: ['-y', '@upstash/context7-mcp'] }
+const withServer = (settings = {}) => ({ settings, mcp: { context7: CONTEXT7 } })
+const plain = (data) => JSON.parse(JSON.stringify(data))
+
+// A `claude` that only logs its arguments, in a bin folder `env.PATH` names.
+function fakeClaude() {
+  const bin = tempFolder('bin')
+  const log = join(bin, 'claude.log')
+  const claude = join(bin, 'claude')
+  writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\n`)
+  chmodSync(claude, 0o755)
+  const env = { PATH: `${join(bin, 'missing')}:${bin}:/usr/bin:/bin` }
+  const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [])
+  return { claude, env, calls, run: (argv) => execFileSync(argv[0], argv.slice(1), { env }) }
+}
+
+test('no agent installed: all 4 server entries are written, Claude Code\'s into ~/.claude.json', () => {
+  const { home, backups } = makeDevice()
+  const part = planFor(home, backups, withServer())
+  apply(part.changes, { home, run })
+  for (const path of ['.claude.json', '.pi/agent/mcp.json', '.gemini/config/mcp_config.json']) {
+    assert.deepEqual(readKeys(read(home, path), 'json'), { mcpServers: { context7: CONTEXT7 } })
+  }
+  assert.deepEqual(plain(readKeys(read(home, '.codex/config.toml'), 'toml')), { mcp_servers: { context7: CONTEXT7 } })
+  assert.deepEqual(part.state.mcp['claude-code'], { path: '.claude.json', servers: { context7: CONTEXT7 } })
+})
+
+test('Codex gets its keys and its server in one write', () => {
+  const { home, backups } = makeDevice()
+  const part = planFor(home, backups, withServer(SETTINGS))
+  assert.equal(part.changes.filter((c) => c.path === join(home, '.codex/config.toml')).length, 1)
+  apply(part.changes, { home, run })
+  assert.deepEqual(plain(readKeys(read(home, '.codex/config.toml'), 'toml')),
+    { approval_policy: 'on-request', model: 'gpt-6-luna', mcp_servers: { context7: CONTEXT7 } })
+})
+
+test('claude on PATH adds the server by its own command and ~/.claude.json is not written', () => {
+  const { home, backups } = makeDevice()
+  const { claude, env, calls, run: runClaude } = fakeClaude()
+  put(home, { '.claude.json': '{"numStartups": 3}' })
+  const part = planFor(home, backups, withServer(), NONE, env)
+  const runs = part.changes.filter((c) => c.do === 'run')
+  assert.deepEqual(runs.map((c) => c.argv), [[claude, 'mcp', 'add', '-s', 'user', 'context7', '--', 'npx', '-y', '@upstash/context7-mcp']])
+  assert.deepEqual(runs[0].undo, [claude, 'mcp', 'remove', '-s', 'user', 'context7'])
+  assert.ok(runs.every((c) => c.asks === false && c.path === join(home, '.claude.json') && !('seen' in c)))
+  assert.ok(part.changes.every((c) => c.path !== join(home, '.claude.json') || c.do === 'run'))
+  apply(part.changes, { home, run: runClaude })
+  assert.deepEqual(calls(), ['mcp add -s user context7 -- npx -y @upstash/context7-mcp'])
+  assert.equal(read(home, '.claude.json'), '{"numStartups": 3}')
+  assert.deepEqual(part.state.mcp['claude-code'].servers, { context7: CONTEXT7 })
+})
+
+test('a context7 with other arguments, not ours, is left with a warning and exit code stays 0', () => {
+  const { home, backups } = makeDevice()
+  const theirs = '{"mcpServers":{"context7":{"command":"npx","args":["-y","other"]}}}'
+  put(home, { '.pi/agent/mcp.json': theirs })
+  const part = planFor(home, backups, withServer())
+  apply(part.changes, { home, run })
+  assert.equal(read(home, '.pi/agent/mcp.json'), theirs)
+  assert.equal(part.warnings.length, 1)
+  assert.match(part.warnings[0], /Pi.*context7.*mcp\.json.*left as it is/)
+  assert.deepEqual(part.left, [])
+  assert.equal(part.state.mcp.pi, undefined)
+})
+
+test('a server leaving the default is removed when it is still ours, and left when changed since', () => {
+  const { home, backups } = makeDevice()
+  const first = planFor(home, backups, withServer())
+  apply(first.changes, { home, run })
+  put(home, { '.pi/agent/mcp.json': '{"mcpServers":{"context7":{"command":"npx","args":["changed"]}}}' })
+  const second = planFor(home, join(backups, 'later'), { settings: {}, mcp: {} }, first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.claude.json'), 'json'), { mcpServers: {} })
+  assert.deepEqual(plain(readKeys(read(home, '.codex/config.toml'), 'toml')), {})
+  assert.match(read(home, '.pi/agent/mcp.json'), /changed/)
+  assert.equal(second.left.length, 1)
+  assert.match(second.left[0].why, /context7.*changed since agent-setup wrote it; left as it is/)
+  assert.deepEqual(second.state, { settings: {}, mcp: {} })
+})
+
+test('with claude on PATH a server leaving the default is removed by its command, whose undo adds it back', () => {
+  const { home, backups } = makeDevice()
+  const { claude, env, calls, run: runClaude } = fakeClaude()
+  put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: CONTEXT7 } }) })
+  const state = { settings: {}, mcp: { 'claude-code': { path: '.claude.json', servers: { context7: CONTEXT7 } } } }
+  const part = planFor(home, backups, { settings: {}, mcp: {} }, state, env)
+  const [remove] = part.changes
+  assert.deepEqual(remove.argv, [claude, 'mcp', 'remove', '-s', 'user', 'context7'])
+  assert.deepEqual(remove.undo, [claude, 'mcp', 'add', '-s', 'user', 'context7', '--', 'npx', '-y', '@upstash/context7-mcp'])
+  apply(part.changes, { home, run: runClaude })
+  assert.deepEqual(calls(), ['mcp remove -s user context7'])
+  assert.equal(part.state.mcp['claude-code'], undefined)
+})
+
+test('a changed default for a server we wrote replaces it: remove then add through the command, merged in a file', () => {
+  const { home, backups } = makeDevice()
+  const { claude, env } = fakeClaude()
+  const moved = { command: 'npx', args: ['-y', 'context7@2'] }
+  put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: CONTEXT7 } }),
+    '.pi/agent/mcp.json': JSON.stringify({ mcpServers: { context7: { ...CONTEXT7, env: { A: '1' } } } }) })
+  const state = { settings: {}, mcp: {
+    'claude-code': { path: '.claude.json', servers: { context7: CONTEXT7 } },
+    pi: { path: '.pi/agent/mcp.json', servers: { context7: CONTEXT7 } },
+  } }
+  const part = planFor(home, backups, { settings: {}, mcp: { context7: moved } }, state, env)
+  const runs = part.changes.filter((c) => c.do === 'run')
+  assert.deepEqual(runs.map((c) => c.argv.slice(1, 4).join(' ')), ['mcp remove -s', 'mcp add -s'])
+  assert.deepEqual(runs[0].undo, [claude, 'mcp', 'add', '-s', 'user', 'context7', '--', 'npx', '-y', '@upstash/context7-mcp'])
+  assert.deepEqual(runs[1].undo, [claude, 'mcp', 'remove', '-s', 'user', 'context7'])
+  apply(part.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.pi/agent/mcp.json'), 'json'), { mcpServers: { context7: { ...moved, env: { A: '1' } } } })
+  assert.deepEqual(part.state.mcp.pi.servers, { context7: moved })
+})
+
+test('after apply, planning again with claude absent makes no agent changes', () => {
+  const { home, backups } = makeDevice()
+  const wanted = withServer(SETTINGS)
+  const first = planFor(home, backups, wanted)
+  apply(first.changes, { home, run })
+  const again = planFor(home, join(backups, 'later'), wanted, first.state)
+  assert.deepEqual(again.changes, [])
+  assert.deepEqual(again.left, [])
+  assert.deepEqual(again.state, first.state)
+})
+
+test('a server already there and equal is not claimed', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.pi/agent/mcp.json': JSON.stringify({ mcpServers: { context7: CONTEXT7 } }) })
+  const part = planFor(home, backups, withServer())
+  assert.equal(part.state.mcp.pi, undefined)
+  assert.ok(part.state.mcp.antigravity)
 })

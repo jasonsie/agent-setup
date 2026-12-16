@@ -1,4 +1,5 @@
-import { join, resolve } from 'node:path'
+import { accessSync, constants, statSync } from 'node:fs'
+import { delimiter, join, resolve } from 'node:path'
 import { APPS } from './apps.js'
 import { backupPathFor, fingerprint, linkAbove, look } from './files.js'
 import { editKeys, holds, readKeys } from './settings.js'
@@ -38,6 +39,73 @@ function planKeys({ live, wanted, claimed, path }) {
   return result
 }
 
+const serverArgv = (claude, name, { command, args }) => [claude, 'mcp', 'add', '-s', 'user', name, '--', command, ...args]
+const removeArgv = (claude, name) => [claude, 'mcp', 'remove', '-s', 'user', name]
+
+// The two ways to change a server: a text edit in the agent's file, or a run of its own command.
+function serverOps({ key, claude, live, path, app }) {
+  if (!claude) {
+    return {
+      add: (name, entry) => ({ edits: [{ at: [key, name], value: entry }] }),
+      replace: (name, entry) => ({ edits: [{ at: [key, name], value: { ...live[name], ...entry } }] }),
+      remove: (name) => ({ edits: [{ at: [key, name], remove: true }] }),
+    }
+  }
+  const run = (what, name, argv, undo) => ({ do: 'run', path, why: `${what} MCP server ${name} for ${app.name}`, asks: false, argv, undo })
+  const add = (name, entry) => run('add', name, serverArgv(claude, name, entry), removeArgv(claude, name))
+  const remove = (name, was) => run('remove', name, removeArgv(claude, name), serverArgv(claude, name, was))
+  return {
+    add: (name, entry) => ({ runs: [add(name, entry)] }),
+    replace: (name, entry, was) => ({ runs: [remove(name, was), add(name, entry)] }),
+    remove: (name, was) => ({ runs: [remove(name, was)] }),
+  }
+}
+
+function planServers({ app, live, wanted, claimed, path, claude }) {
+  const result = { edits: [], runs: [], left: [], warnings: [], servers: {} }
+  const found = isObject(live[app.mcp.key]) ? live[app.mcp.key] : {}
+  const ops = serverOps({ key: app.mcp.key, claude, live: found, path, app })
+  const apply = ({ edits = [], runs = [] }) => {
+    result.edits.push(...edits)
+    result.runs.push(...runs)
+  }
+  for (const [name, entry] of Object.entries(wanted)) {
+    const mine = claimed[name]
+    if (Object.hasOwn(found, name) && holds(found[name], entry)) {
+      if (mine) result.servers[name] = entry
+    } else if (!Object.hasOwn(found, name)) {
+      apply(ops.add(name, entry))
+      result.servers[name] = entry
+    } else if (mine && holds(found[name], mine)) {
+      apply(ops.replace(name, entry, mine))
+      result.servers[name] = entry
+    } else {
+      result.warnings.push(`${app.name} has an MCP server ${name} in ${path} that is not the default's and not ours; left as it is`)
+    }
+  }
+  for (const [name, mine] of Object.entries(claimed)) {
+    if (Object.hasOwn(wanted, name) || !Object.hasOwn(found, name)) continue
+    if (holds(found[name], mine)) apply(ops.remove(name, mine))
+    else result.left.push({ path, why: `${name}: changed since agent-setup wrote it; left as it is` })
+  }
+  return result
+}
+
+function serversSection(id, app, path, wanted, state, claude) {
+  return {
+    id,
+    plan(live) {
+      const claimed = state.mcp[id]?.servers ?? {}
+      const result = planServers({ app, live, wanted: wanted?.mcp ?? {}, claimed, path, claude })
+      const entry = Object.keys(result.servers).length ? { path: app.mcp.path, servers: result.servers } : undefined
+      return { id, ...result, mcp: entry }
+    },
+    carry(next) {
+      if (state.mcp[id]) next.mcp[id] = state.mcp[id]
+    },
+  }
+}
+
 function settingsSection(id, app, path, wanted, state) {
   return {
     id,
@@ -47,7 +115,7 @@ function settingsSection(id, app, path, wanted, state) {
       const entry = Object.keys(keys).length
         ? { path: app.settings.path, format: app.settings.format, keys, ...(Object.keys(was).length && { was }) }
         : undefined
-      return { id, edits, left, warnings: [], settings: entry }
+      return { id, edits, runs: [], left, warnings: [], settings: entry }
     },
     carry(next) {
       if (state.settings[id]) next.settings[id] = state.settings[id]
@@ -56,17 +124,37 @@ function settingsSection(id, app, path, wanted, state) {
 }
 
 // Every agent's file, with the sections that read and edit it. Codex has one file for both.
-function collectFiles({ wanted, home, state }) {
+function collectFiles({ wanted, home, state, env }) {
   const files = new Map()
+  const section = (path, format, add, readOnly = false) => {
+    if (!files.has(path)) files.set(path, { format, sections: [], readOnly })
+    files.get(path).sections.push(add)
+  }
+  const claude = findExecutable('claude', env.PATH)
   for (const [id, app] of Object.entries(APPS)) {
-    const path = join(home, app.settings.path)
-    if (!files.has(path)) files.set(path, { format: app.settings.format, sections: [] })
-    files.get(path).sections.push(settingsSection(id, app, path, wanted, state))
+    const settingsPath = join(home, app.settings.path)
+    section(settingsPath, app.settings.format, settingsSection(id, app, settingsPath, wanted, state))
+    const mcpPath = join(home, app.mcp.path)
+    const viaCommand = app.mcp.viaCommand && claude
+    section(mcpPath, app.mcp.format, serversSection(id, app, mcpPath, wanted, state, viaCommand ? claude : undefined), Boolean(viaCommand))
   }
   return files
 }
 
-function planFile(path, { format, sections }, { home, backups }, part, next) {
+function findExecutable(name, searchPath = '') {
+  for (const folder of searchPath.split(delimiter).filter(Boolean)) {
+    const path = join(folder, name)
+    try {
+      accessSync(path, constants.X_OK)
+      if (statSync(path).isFile()) return path
+    } catch {
+      // not in this folder
+    }
+  }
+  return undefined
+}
+
+function planFile(path, { format, sections, readOnly }, { home, backups }, part, next) {
   const carryAll = (why) => {
     part.left.push({ path, why })
     for (const section of sections) section.carry(next)
@@ -80,12 +168,14 @@ function planFile(path, { format, sections }, { home, backups }, part, next) {
     const text = here.kind === 'file' ? here.data.toString('utf8') : ''
     const live = readKeys(text, format)
     const planned = sections.map((section) => section.plan(live))
-    const edits = planned.flatMap((one) => one.edits)
+    const edits = readOnly ? [] : planned.flatMap((one) => one.edits)
     const written = edits.length ? editKeys(text, format, edits) : text
     for (const one of planned) {
       part.left.push(...one.left)
       part.warnings.push(...one.warnings)
-      if (one.settings) Object.assign(next.settings, { [one.id]: one.settings })
+      part.changes.push(...one.runs)
+      if (one.settings) next.settings[one.id] = one.settings
+      if (one.mcp) next.mcp[one.id] = one.mcp
     }
     if (written !== text) {
       part.changes.push({
@@ -112,7 +202,7 @@ function folderWarnings(home, env) {
 
 export function planAgents({ wanted, home, state, env, backups }) {
   const part = { changes: [], left: [], warnings: folderWarnings(home, env), state: { settings: {}, mcp: {} } }
-  for (const [path, file] of collectFiles({ wanted, home, state })) {
+  for (const [path, file] of collectFiles({ wanted, home, state, env })) {
     planFile(path, file, { home, backups }, part, part.state)
   }
   return part
