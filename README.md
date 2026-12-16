@@ -1,0 +1,142 @@
+# agent-setup
+
+One default setup for coding agents, the same on every Mac or Linux device. It sets up Claude Code, Codex, Pi and Antigravity: rules, settings, MCP servers and skills. It also copies a few dotfiles, such as Ghostty and Herdr.
+
+It never installs an app or a package. A device needs Node 20 or later, `tar`, and for the first run `git`. Windows: use WSL.
+
+## Install
+
+On a new device:
+
+```sh
+npx github:jasonsie/agent-setup
+```
+
+This downloads the newest release (a **bundle**: one file holding the tool, the default and every plugin), checks it, applies it, and installs the `agent-setup` command in `~/.local/bin`. If that folder is not on your `PATH`, the run prints the line to add.
+
+Type the full address. The bare `npx agent-setup` is a different package that anyone could publish.
+
+## Update
+
+```sh
+agent-setup update          # newest release, then apply
+agent-setup update 1.41.0   # that release instead
+agent-setup check           # list what differs from the default; writes nothing
+agent-setup                 # put the installed default back; needs no network
+agent-setup remove          # take off what it added and give back your earlier files
+```
+
+`check` exits 0 when the device matches the default, and 1 when it does not.
+
+A run asks for Enter before it replaces a file it did not write, or removes anything. With no terminal attached, it goes on. Whatever it replaces is first copied to `~/.local/state/agent-setup/backups/<time>/`. When one thing cannot be done, it names the thing, skips it, does the rest and exits 1.
+
+## Offline
+
+A device with no network needs the bundle, `agent-setup.tgz`, from the release page. Carry it over, then:
+
+```sh
+tar -xzf agent-setup.tgz
+node package/bin/agent-setup.js
+```
+
+This applies the same default and installs the command. Nothing is downloaded, and `npm` is not needed.
+
+## Change the default
+
+The default lives in this repo:
+
+```text
+config/config.json     settings, MCP servers, plugins
+config/dotfiles.json   which dotfiles go where
+config/rules.md        your rules, copied to each agent's rules file
+dotfiles/              the dotfiles themselves
+plugins/               your own skills, one folder per plugin
+```
+
+Edit a file, open a PR, merge. CI builds a new bundle and releases it. Each device gets it at its next `agent-setup update`.
+
+A setting listed in `config.json` is put back on every run. If you pick another model with `/model` on one device, the next run undoes it. To change a model, change it in `config.json`. A setting that is not listed stays as each device has it.
+
+## Add a dotfile
+
+Put its files in `dotfiles/<name>/` and add one line to `config/dotfiles.json`, with the folder they go to:
+
+```json
+{
+  "nvim": "~/.config/nvim"
+}
+```
+
+Every file in `dotfiles/<name>/` is copied into that folder as it is. Other files already in the folder stay.
+
+## Add a skill of your own
+
+Make a folder `plugins/<name>/` that holds a `SKILL.md` and any files it uses, and list it in `config.json`:
+
+```json
+"plugins": { "my-skill": {} }
+```
+
+A plugin that needs another says so: `{"needs": ["house-style"]}`. To give a plugin to some agents only, add `"agents": ["codex", "pi", "antigravity"]`. Codex and Pi share one skills folder, so they go together. Without `agents`, all four get it.
+
+Every change to your own plugins shows in the PR, and CI scans them.
+
+## Approve an outside plugin
+
+An outside plugin comes from another repo, at a tag. The device never trusts the tag alone: a tag can later be moved to other files, but a commit cannot.
+
+1. In `config.json`, set its `source` and `tag`:
+
+   ```json
+   "diagram-design": {"source": "github:sieener/diagram-design", "tag": "diagram-design--v2.6.262-sieener.1"}
+   ```
+
+2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
+3. Read the findings and the changes. Under `accepted`, type the reason for each finding, or drop the plugin. Only you write these reasons: a reason says you read the finding and chose to live with it.
+4. Open the PR. CI runs `node bin/agent-setup.js plugin check`. It fails if the tag no longer points to the commit, or a finding has no reason, or a reason has no finding left. A failing check cannot merge.
+5. On merge, CI downloads the plugin at its commit and records each plugin's checksum in the bundle. A **checksum** is a fingerprint of a plugin's files: change one byte and it changes.
+6. A device checks every plugin against those checksums before it writes anything. If one differs, nothing is written.
+
+### What the scan cannot catch
+
+The scan finds patterns: hidden text, secret paths, commands that skip safety and similar. It does not read intent. **Harmful instructions in plain words pass it.** Your reading of the text changes in step 3 is the only check for those.
+
+## What ships
+
+Each suite's skills carry their author's prefix, so no two skills share a name.
+
+| Plugin | Skills | Prefix | What it is for |
+|---|---|---|---|
+| `house-style` | 1 | none | writing for people: the company style and its templates |
+| `tutor` | 1 | none | replies that teach the answer; needs `house-style` |
+| `onboard` | 1 | none | getting to know an unfamiliar repo; needs `python3` |
+| `mattpocock-skills` | 29 | `matt-` | Matt Pocock's engineering skills: grilling a plan, test-first work, PRs |
+| `agent-skills` | 26 | `addy-` | Addy Osmani's production-grade workflows for each phase of building software |
+| `superpowers` | 15 | `obra-` | Jesse Vincent's method: brainstorm, plan, run subagents, debug, review. For Codex, Pi and Antigravity; Claude Code keeps its own synced copy |
+| `pattern-dev` | 58 | `js-`, `react-`, `vue-` | patterns.dev's design and performance patterns for JavaScript, React and Vue |
+| `diagram-design` | 1 | none | editorial diagrams and charts from a description |
+| `archify` | 2 | none | architecture diagrams traced from a repo's code |
+
+The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. A pattern-dev skill gets its framework as prefix, unless its name starts with it already.
+
+Skills are links to one copy on the device. Rules, settings and app files are real files.
+
+This release carries skills only. Commands, reviewer agents and hooks of the outside suites are not carried.
+
+`onboard` runs `python3 facts.py` when an agent uses it, so it needs `python3`. The tool itself needs only Node.
+
+## Install by hand
+
+zkfy, web-clipper and daily-log are not in the default yet. Install each with its own steps:
+
+- [zkfy](https://github.com/jasonsie/zkfy#installation): Zettelkasten notes for an Obsidian vault
+- [web-clipper](https://github.com/jasonsie/web-clipper#install): clip a web page into a vault
+- [daily-log](https://github.com/jasonsie/daily-log-plugin#install): record the day's work in a journal
+
+## Work on this repo
+
+```sh
+node --test
+```
+
+No dependencies to install. `AGENTS.md` has the layout and the rules for contributors. Third-party licences are in `THIRD-PARTY-NOTICES.md`; this repo's own is `LICENSE` (MIT).
