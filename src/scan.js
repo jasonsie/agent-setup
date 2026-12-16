@@ -29,8 +29,6 @@ const INSTALL_HOOKS = ['preinstall', 'install', 'postinstall']
 const INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{E0000}-\u{E007F}\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu
 const JOINER = '\u200d'
 const VARIATION_SELECTOR = '\ufe0f'
-// An escaped backtick opens no span.
-const INLINE_CODE = /(?<![`\\])(`+)(?!`).+?(?<!`)\1(?!`)/g
 
 const hashOf = data => createHash('sha256').update(data).digest('hex').slice(0, 12)
 
@@ -76,17 +74,81 @@ function inEmoji(line, at) {
 
 const hasInvisible = line => [...line.matchAll(INVISIBLE)].some(found => !inEmoji(line, found.index))
 
-const fenceOpener = line => {
-  const found = /^ {0,3}(?:(`{3,})[^`]*$|(~{3,}))/.exec(line)
-  return found && (found[1] ?? found[2])
+// Which lines are fenced code, by CommonMark's block rules: an opener is a run of 3 or more backticks or tildes (a
+// backtick fence's info string holds no backtick), a closer the same character at least as long. An opener may
+// follow a list marker or quote mark, which makes a fence inside a list item or a quote read as one; a closer is
+// read loosely, so a fence ends early rather than late.
+function fencedLines(lines) {
+  const fenced = []
+  let fence = null
+  for (const line of lines) {
+    if (fence) {
+      fenced.push(true)
+      if (fence.closes.test(line)) fence = null
+      continue
+    }
+    const opener = /^(?: {0,3}|[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+|[ \t]*>[ \t]*)(?:(`{3,})[^`]*$|(~{3,}))/.exec(line)
+    const marks = opener && (opener[1] ?? opener[2])
+    fenced.push(Boolean(marks))
+    if (marks) fence = { closes: new RegExp(`^[ \\t>]*${marks[0]}{${marks.length},}[ \\t]*$`) }
+  }
+  return fenced
 }
 
-// HTML comments outside fenced and inline code: GitHub hides them, the agent reads them. Each is reported at the
-// line that opens it, with the lines it spans as its text.
+// Code spans of one line, left to right: a run of backticks that an odd run of backslashes does not escape opens a
+// span that the next run of as many closes. Returns [start, end) pairs.
+function codeSpans(line) {
+  const spans = []
+  for (let i = 0; i < line.length;) {
+    if (line[i] === '\\') i += 2
+    else if (line[i] !== '`') i++
+    else {
+      let run = i
+      while (line[run] === '`') run++
+      let close = -1
+      for (let j = run; j < line.length && close === -1;) {
+        let next = j
+        while (line[next] === '`') next++
+        if (next === j) j++
+        else if (next - j === run - i) close = j
+        else j = next
+      }
+      if (close === -1) i = run
+      else {
+        spans.push([i, close + run - i])
+        i = close + run - i
+      }
+    }
+  }
+  return spans
+}
+
+// Whether the comment from `at` to `end` is plain inline code and nothing a reader would see as markup: all of it
+// inside one code span, the paragraph not an HTML block, and no other `<` on the line to start a tag or autolink.
+function isInlineCode(line, at, end, paragraphIsHtml) {
+  if (paragraphIsHtml) return false
+  const spans = codeSpans(line)
+  if (!spans.some(([from, to]) => from < at && end + 3 < to)) return false
+  const outside = [...spans].reverse().reduce((text, [from, to]) => text.slice(0, from) + text.slice(to), line)
+  return !outside.includes('<')
+}
+
+// HTML comments that are not code: GitHub hides them, the agent reads them. Each is reported at the line that opens
+// it, with the lines it spans as its text; a comment still open when a fence starts ends there. Doubt flags.
 function* htmlComments(lines) {
-  let fence = null
+  const fenced = fencedLines(lines)
   let openFrom = null
+  const paragraphIsHtml = index => {
+    let first = index
+    while (first > 0 && lines[first - 1].trim() !== '' && !fenced[first - 1]) first--
+    return lines[first].trimStart().startsWith('<')
+  }
   for (const [index, line] of lines.entries()) {
+    if (fenced[index]) {
+      if (openFrom !== null) yield { index: openFrom, text: lines.slice(openFrom, index).join('\n') }
+      openFrom = null
+      continue
+    }
     let rest = line
     if (openFrom !== null) {
       const end = line.indexOf('-->')
@@ -94,21 +156,17 @@ function* htmlComments(lines) {
       yield { index: openFrom, text: lines.slice(openFrom, index + 1).join('\n') }
       openFrom = null
       rest = line.slice(end + 3)
-    } else if (fence) {
-      if (fence.closes.test(line)) fence = null
-      continue
-    } else if (fenceOpener(line)) {
-      const marks = fenceOpener(line)
-      fence = { closes: new RegExp(`^ {0,3}${marks[0]}{${marks.length},}\\s*$`) }
-      continue
     }
-    const plain = rest.replace(INLINE_CODE, '')
     let from = 0
     let reported = false
     for (;;) {
-      const at = plain.indexOf('<!--', from)
+      const at = rest.indexOf('<!--', from)
       if (at === -1) break
-      const end = plain.indexOf('-->', at + 4)
+      const end = rest.indexOf('-->', at + 4)
+      if (end !== -1 && isInlineCode(rest, at, end, paragraphIsHtml(index))) {
+        from = end + 3
+        continue
+      }
       if (end === -1) {
         openFrom = index
         break
@@ -172,7 +230,8 @@ export function scan(folder) {
       continue
     }
     const text = data.toString('utf8').replace(/^\ufeff/, '')
-    const lines = text.split('\n').map(line => line.replace(/\r$/, ''))
+    // A CR before a line feed ends a line; one with no line feed after it, at the end of the file, is hidden text.
+    const lines = text.split('\n').map((line, index, all) => (index < all.length - 1 ? line.replace(/\r$/, '') : line))
     for (const { rule, index, text: shown } of textFindings(path, lines, text)) {
       const id = `${rule} ${path} ${hashOf(shown)}`
       if (!found.has(id)) found.set(id, { id, rule, where: `${path}:${index + 1}`, text: shown })
