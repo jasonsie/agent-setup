@@ -354,3 +354,26 @@ test('without claude on PATH a linked ~/.claude.json is left, as any file we wou
   const part = planFor(home, backups, withServer())
   assert.ok(part.left.some((entry) => entry.path === join(home, '.claude.json')))
 })
+
+test('giving back an object key returns the fields we set and keeps the ones the device added', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.pi/agent/settings.json': '{"packages":{"a":1,"b":2}}' })
+  const first = planFor(home, backups, settingsOnly({ pi: { packages: { a: 9, z: 5 } } }))
+  apply(first.changes, { home, run })
+  put(home, { '.pi/agent/settings.json': '{"packages":{"a":9,"b":2,"z":5,"c":3}}' })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.pi/agent/settings.json'), 'json'), { packages: { a: 1, b: 2, c: 3 } })
+  assert.deepEqual(second.left, [])
+})
+
+test('an object key that was absent comes back only if live equals what we wrote; else it is left', () => {
+  const { home, backups } = makeDevice()
+  const first = planFor(home, backups, settingsOnly({ pi: { packages: { a: 9 } } }))
+  apply(first.changes, { home, run })
+  put(home, { '.pi/agent/settings.json': '{"packages":{"a":9,"c":3}}' })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
+  assert.deepEqual(second.changes, [])
+  assert.equal(second.left.length, 1)
+  assert.match(second.left[0].why, /packages/)
+})

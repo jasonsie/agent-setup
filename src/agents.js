@@ -1,5 +1,6 @@
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { APPS } from './apps.js'
 import { backupPathFor, fingerprint, linkAbove, look } from './files.js'
 import { editKeys, holds, readKeys } from './settings.js'
@@ -28,15 +29,23 @@ function planKeys({ live, wanted, claimed, path }) {
   }
   for (const [key, mine] of Object.entries(claimed.keys)) {
     if (Object.hasOwn(wanted, key) || !Object.hasOwn(live, key)) continue
-    if (!holds(live[key], mine)) {
-      result.left.push({ path, why: `${key}: changed since agent-setup set it; left as it is` })
-    } else if (Object.hasOwn(claimedWas, key)) {
-      result.edits.push({ at: [key], value: claimedWas[key] })
-    } else {
-      result.edits.push({ at: [key], remove: true })
-    }
+    const given = holds(live[key], mine) && giveBack(key, live[key], mine, claimedWas)
+    if (given) result.edits.push(...given)
+    else result.left.push({ path, why: `${key}: changed since agent-setup set it; left as it is` })
   }
   return result
+}
+
+// An object goes back field by field, so fields the device added since stay. Anything else goes back whole, and only if untouched.
+function giveBack(key, live, mine, claimedWas) {
+  const hadIt = Object.hasOwn(claimedWas, key)
+  if (isObject(live) && isObject(mine) && hadIt && isObject(claimedWas[key])) {
+    return Object.keys(mine).map((field) => (Object.hasOwn(claimedWas[key], field)
+      ? { at: [key, field], value: claimedWas[key][field] }
+      : { at: [key, field], remove: true }))
+  }
+  if (!isDeepStrictEqual(live, mine)) return undefined
+  return [hadIt ? { at: [key], value: claimedWas[key] } : { at: [key], remove: true }]
 }
 
 const serverArgv = (claude, name, { command, args }) => [claude, 'mcp', 'add', '-s', 'user', name, '--', command, ...args]
