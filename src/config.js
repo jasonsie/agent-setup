@@ -85,6 +85,9 @@ function loadPlugins(plugins, root) {
       fail(`plugin "${name}" accepted must map each finding to a reason`)
     }
     if (source !== undefined && tag === undefined) fail(`plugin "${name}" has a source but no tag`)
+    if (source === undefined && (tag !== undefined || commit !== undefined)) {
+      fail(`plugin "${name}" has a tag or commit but no source`)
+    }
     result[name] = { needs, agents, accepted }
     for (const [field, value] of Object.entries({ source, tag, commit })) {
       if (value === undefined) continue

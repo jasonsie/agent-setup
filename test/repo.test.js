@@ -116,6 +116,12 @@ test('an MCP server without a command is refused', () => {
   assert.match(loadError(p => { p.config.mcp.x = { args: [] } }).message, /command/)
 })
 
+// Review m6: a tag or commit with no source names nothing to fetch, and an own plugin would quietly ignore it.
+test('a tag or a commit without a source is refused, even on an own plugin', () => {
+  assert.match(loadError(p => { p.config.plugins.tutor.tag = 'v1' }).message, /tutor.*no source/)
+  assert.match(loadError(p => { p.config.plugins.tutor.commit = 'a'.repeat(40) }).message, /tutor.*no source/)
+})
+
 test('a source without a tag is refused', () => {
   assert.match(loadError(p => { p.config.plugins.outside = { source: 'github:a/b' } }).message, /outside.*tag/)
 })

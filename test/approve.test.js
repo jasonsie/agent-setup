@@ -409,14 +409,12 @@ test('checkAll reports a config that does not load', async t => {
 
 // ---- review fixes
 
-test('approve for your own plugin that carries a commit keeps it and writes valid JSON', async t => {
+// Review m6: a commit on your own plugin names nothing to fetch, so the default is wrong.
+test('approve refuses your own plugin that carries a commit, and writes nothing', async t => {
   const config = CONFIG.replace('"tutor": {"needs": ["house-style"]}', `"tutor": {"needs": ["house-style"], "commit": "${COMMIT}"}`)
   const root = rootWith(t, config, { 'house-style': SKILL('house-style'), tutor: `${SKILL('tutor')}${RISKY}\n` })
-  await approve({ root, name: 'tutor', ...networkOf(t, {}, {}) })
-  const tutor = entryOf(root, 'tutor')
-  assert.equal(tutor.commit, COMMIT)
-  assert.deepEqual(Object.values(tutor.accepted), [''])
-  assert.doesNotMatch(configOf(root), /undefined/)
+  await assert.rejects(approve({ root, name: 'tutor', ...networkOf(t, {}, {}) }), /tutor.*no source/)
+  assert.equal(configOf(root), config)
 })
 
 test('approve shows no control character from a plugin, in findings or in the diff', async t => {
