@@ -1,9 +1,11 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
+import { loadDefault } from './config.js'
+import { scan } from './scan.js'
 
 const SOURCE = /^github:([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
 const COMMIT = /^[0-9a-f]{40}$/
@@ -239,4 +241,104 @@ export function rewriteEntry(text, name, change) {
   const wasMultiline = text.slice(start, end).includes('\n')
   const written = wasMultiline || Object.keys(next.accepted ?? {}).length > 0 ? multiline(next, indent) : inline(next)
   return text.slice(0, start) + written + text.slice(end)
+}
+
+// ---- approve
+
+const findingLine = (finding, reason) =>
+  `  ${finding.id}\n    ${finding.where}: ${finding.text.trim().slice(0, 160)}${reason ? `\n    reason: ${reason}` : ''}`
+
+function skillNamesIn(folder) {
+  if (!isRealFolder(folder)) return []
+  return readdirSync(folder, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && isRealFile(join(folder, entry.name, 'SKILL.md')))
+    .map(entry => entry.name)
+}
+
+// The skill names each plugin of the default holds: your own is named by its folder; an outside one, as far as
+// it is fetched into plugins/<name>/.
+function namesTakenBy(root, plugins, except) {
+  const taken = new Map()
+  for (const [name, plugin] of Object.entries(plugins)) {
+    if (name === except) continue
+    for (const skill of plugin.source ? skillNamesIn(join(root, 'plugins', name)) : [name]) taken.set(skill, name)
+  }
+  return taken
+}
+
+function changesBetween(oldFolder, newFolder) {
+  const work = mkdtempSync(join(tmpdir(), 'agent-setup-diff-'))
+  try {
+    if (oldFolder) copyKept(oldFolder, join(work, 'a'), '')
+    else mkdirSync(join(work, 'a'))
+    copyKept(newFolder, join(work, 'b'), '')
+    const diff = spawnSync('git', ['diff', '--no-index', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--', 'a', 'b'],
+      { cwd: work, encoding: 'utf8', maxBuffer: 1 << 28 })
+    if (diff.status !== 0 && diff.status !== 1) throw new Error(`git diff failed: ${diff.stderr}`)
+    return diff.stdout
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
+async function showChanges({ source, earlier, commit, folder, download, print }) {
+  const { owner, repo } = parseSource(source)
+  const work = mkdtempSync(join(tmpdir(), 'agent-setup-earlier-'))
+  try {
+    const old = join(work, 'old')
+    let fetchedEarlier = false
+    if (earlier && earlier !== commit) {
+      try {
+        await fetchPlugin({ source, commit: earlier, into: old, download })
+        fetchedEarlier = true
+      } catch (error) {
+        print(`The approved commit ${earlier} could not be fetched (${error.message}); showing every file instead.`)
+      }
+    }
+    if (earlier === commit) print('The commit is the one approved before: no text changed.')
+    else print(fetchedEarlier ? `Text changes since ${earlier}:\n${changesBetween(old, folder)}` : `All files:\n${changesBetween(null, folder)}`)
+    print(earlier && earlier !== commit
+      ? `https://github.com/${owner}/${repo}/compare/${earlier}...${commit}`
+      : `https://github.com/${owner}/${repo}/commit/${commit}`)
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
+// Fetches an outside plugin at its tag's commit (or reads your own), scans it, shows what a person must read, and
+// records the commit and the findings in config.json.
+export async function approve({ root, name, resolveTag: resolve = resolveTag, download = downloadCommit, print = console.log }) {
+  const { plugins } = loadDefault(root)
+  const plugin = plugins[name]
+  if (!plugin) throw new Error(`no plugin named ${name} in config/config.json`)
+  const folder = join(root, 'plugins', name)
+  let commit
+  if (plugin.source) {
+    commit = await resolve({ source: plugin.source, tag: plugin.tag })
+    await fetchPlugin({ source: plugin.source, commit, into: folder, download })
+    const taken = namesTakenBy(root, plugins, name)
+    for (const skill of skillNamesIn(folder)) {
+      if (taken.has(skill)) throw new Error(`skill name "${skill}" is already taken by plugin "${taken.get(skill)}"`)
+    }
+  }
+  const findings = scan(folder)
+  const accepted = Object.fromEntries(findings.map(finding => [finding.id, plugin.accepted[finding.id] ?? '']))
+  print(findings.length === 0
+    ? `${name}: no findings`
+    : `${name}: ${findings.length} finding(s)\n${findings.map(finding => findingLine(finding, accepted[finding.id])).join('\n')}`)
+  if (plugin.source) await showChanges({ source: plugin.source, earlier: plugin.commit, commit, folder, download, print })
+  const path = join(root, 'config/config.json')
+  writeFileSync(path, rewriteEntry(readFileSync(path, 'utf8'), name, entry => {
+    const next = {}
+    for (const [key, value] of Object.entries(entry)) {
+      next[key] = key === 'commit' ? commit : key === 'accepted' ? accepted : value
+    }
+    if (commit && !('commit' in next)) next.commit = commit
+    if (!('accepted' in next) && findings.length > 0) next.accepted = accepted
+    return next
+  }))
+  loadDefault(root)
+  const unexplained = Object.values(accepted).filter(reason => reason.trim() === '').length
+  if (unexplained > 0) print(`Write a reason for each of the ${unexplained} finding(s) in config/config.json, or drop the plugin.`)
+  return { commit, findings, accepted }
 }

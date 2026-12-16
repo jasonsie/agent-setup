@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, symlinkSync, chmodSync, lstatSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fetchPlugin, rewriteEntry, commitOfTag } from '../src/approve.js'
+import { fetchPlugin, rewriteEntry, commitOfTag, approve } from '../src/approve.js'
+import { loadDefault } from '../src/config.js'
 
 const COMMIT = 'a'.repeat(40)
 
@@ -176,4 +177,145 @@ test('commitOfTag prefers the commit an annotated tag peels to', () => {
   assert.equal(commitOfTag(listing, 'v1'), '2'.repeat(40))
   assert.equal(commitOfTag(`${'3'.repeat(40)}\trefs/tags/v1\n`, 'v1'), '3'.repeat(40))
   assert.equal(commitOfTag('', 'v1'), undefined)
+})
+
+// ---- approve
+
+const COMMIT_2 = 'b'.repeat(40)
+const RISKY = 'git commit --no-verify'
+const CONFIG = `{
+  "settings": {"codex": {"approval_policy": "on-request"}},
+  "mcp": {},
+  "plugins": {
+    "house-style": {},
+    "tutor": {"needs": ["house-style"]},
+    "outside": {"source": "github:o/r", "tag": "v1"},
+    "multi": {
+      "source": "github:o/m",
+      "tag": "v2",
+      "agents": ["codex", "pi", "antigravity"]
+    }
+  }
+}
+`
+
+// A default folder with a config.json written as given; `plugins` holds the own plugins' SKILL.md text.
+function rootWith(t, config = CONFIG, own = { 'house-style': SKILL('house-style'), tutor: SKILL('tutor') }) {
+  const root = tempFolder(t)
+  mkdirSync(join(root, 'config'))
+  writeFileSync(join(root, 'config/config.json'), config)
+  writeFileSync(join(root, 'config/dotfiles.json'), '{}')
+  writeFileSync(join(root, 'config/rules.md'), 'rules\n')
+  for (const [name, text] of Object.entries(own)) {
+    mkdirSync(join(root, 'plugins', name), { recursive: true })
+    writeFileSync(join(root, 'plugins', name, 'SKILL.md'), text)
+  }
+  return root
+}
+
+// A fake network: `repos` maps `source@commit` to files, `tags` maps `source#tag` to a commit.
+function networkOf(t, repos, tags) {
+  const printed = []
+  return {
+    printed,
+    print: line => printed.push(line),
+    resolveTag: async ({ source, tag }) => tags[`${source}#${tag}`],
+    download: async ({ source, commit }) => tarballOf(t, repos[`${source}@${commit}`], commit),
+  }
+}
+
+const configOf = root => readFileSync(join(root, 'config/config.json'), 'utf8')
+const entryOf = (root, name) => JSON.parse(configOf(root)).plugins[name]
+const risky = (extra = {}) => ({ 'skills/a/SKILL.md': `${SKILL('a')}${RISKY}\n`, ...extra })
+const FINDING = id => id.startsWith('skips-safety a/SKILL.md ')
+
+test('approve records the commit and a blank reason for each new finding, and prints the way to read them', async t => {
+  const root = rootWith(t)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky() }, { 'github:o/r#v1': COMMIT })
+  const result = await approve({ root, name: 'outside', ...network })
+  const entry = entryOf(root, 'outside')
+  assert.equal(entry.commit, COMMIT)
+  assert.deepEqual(Object.values(entry.accepted), [''])
+  assert.ok(FINDING(Object.keys(entry.accepted)[0]))
+  assert.equal(result.commit, COMMIT)
+  const shown = network.printed.join('\n')
+  assert.match(shown, /skips-safety a\/SKILL\.md [0-9a-f]{12}\n {4}a\/SKILL\.md:5/)
+  assert.match(shown, /\+git commit --no-verify/)
+  assert.match(shown, new RegExp(`https://github.com/o/r/commit/${COMMIT}`))
+  loadDefault(root)
+})
+
+test('approve changes only that plugin entry in config.json', async t => {
+  const root = rootWith(t)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky() }, { 'github:o/r#v1': COMMIT })
+  await approve({ root, name: 'outside', ...network })
+  const after = configOf(root)
+  assert.ok(after.startsWith(CONFIG.slice(0, CONFIG.indexOf('    "outside"'))))
+  assert.ok(after.endsWith(CONFIG.slice(CONFIG.indexOf('    "multi"'))))
+})
+
+test('approve at a new commit keeps reasons still needed, drops the gone, and shows the changes and compare link', async t => {
+  const config = CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${COMMIT}", "accepted": {"skips-safety a/SKILL.md ${'0'.repeat(12)}": "gone"}}`)
+  const root = rootWith(t, config)
+  const network = networkOf(t, {
+    [`github:o/r@${COMMIT}`]: { 'skills/a/SKILL.md': `${SKILL('a')}old line\n` },
+    [`github:o/r@${COMMIT_2}`]: risky(),
+  }, { 'github:o/r#v1': COMMIT_2 })
+  await approve({ root, name: 'outside', ...network })
+  const entry = entryOf(root, 'outside')
+  assert.equal(entry.commit, COMMIT_2)
+  assert.deepEqual(Object.values(entry.accepted), [''])
+  const shown = network.printed.join('\n')
+  assert.match(shown, /-old line/)
+  assert.match(shown, /\+git commit --no-verify/)
+  assert.match(shown, new RegExp(`https://github.com/o/r/compare/${COMMIT}\\.\\.\\.${COMMIT_2}`))
+})
+
+test('approve keeps the reason of a finding that is still there', async t => {
+  const root = rootWith(t)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky() }, { 'github:o/r#v1': COMMIT })
+  await approve({ root, name: 'outside', ...network })
+  const [id] = Object.keys(entryOf(root, 'outside').accepted)
+  writeFileSync(join(root, 'config/config.json'), configOf(root).replace(`"${id}": ""`, `"${id}": "says it is not the fix"`))
+  await approve({ root, name: 'outside', ...network })
+  assert.deepEqual(entryOf(root, 'outside').accepted, { [id]: 'says it is not the fix' })
+})
+
+test('approve adds no accepted key when nothing was found, and keeps a multi-line entry multi-line', async t => {
+  const root = rootWith(t)
+  const clean = { 'skills/a/SKILL.md': SKILL('a') }
+  const network = networkOf(t, { [`github:o/m@${COMMIT}`]: clean }, { 'github:o/m#v2': COMMIT })
+  await approve({ root, name: 'multi', ...network })
+  assert.deepEqual(entryOf(root, 'multi'), { source: 'github:o/m', tag: 'v2', agents: ['codex', 'pi', 'antigravity'], commit: COMMIT })
+  assert.match(configOf(root), /"multi": \{\n {6}"source": "github:o\/m",\n {6}"tag": "v2",\n {6}"agents": \["codex", "pi", "antigravity"\],\n {6}"commit": "a+"\n {4}\}\n/)
+  assert.ok(configOf(root).startsWith(CONFIG.slice(0, CONFIG.indexOf('    "multi"'))))
+})
+
+test('approve for your own plugin writes only accepted, and only for a finding', async t => {
+  const own = { 'house-style': SKILL('house-style'), tutor: `${SKILL('tutor')}${RISKY}\n` }
+  const root = rootWith(t, CONFIG, own)
+  const network = networkOf(t, {}, {})
+  await approve({ root, name: 'house-style', ...network })
+  assert.equal(configOf(root), CONFIG)
+  await approve({ root, name: 'tutor', ...network })
+  const tutor = entryOf(root, 'tutor')
+  assert.deepEqual(tutor.needs, ['house-style'])
+  assert.equal('commit' in tutor, false)
+  assert.deepEqual(Object.values(tutor.accepted), [''])
+  assert.ok(Object.keys(tutor.accepted)[0].startsWith('skips-safety SKILL.md '))
+})
+
+test('approve refuses a skill name another plugin already has, and leaves config.json alone', async t => {
+  const root = rootWith(t)
+  mkdirSync(join(root, 'plugins/multi/a'), { recursive: true })
+  writeFileSync(join(root, 'plugins/multi/a/SKILL.md'), SKILL('a'))
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky() }, { 'github:o/r#v1': COMMIT })
+  await assert.rejects(approve({ root, name: 'outside', ...network }), /"a".*multi/)
+  assert.equal(configOf(root), CONFIG)
+  const own = networkOf(t, { [`github:o/r@${COMMIT}`]: { 'skills/tutor/SKILL.md': SKILL('tutor') } }, { 'github:o/r#v1': COMMIT })
+  await assert.rejects(approve({ root, name: 'outside', ...own }), /"tutor".*tutor/)
+})
+
+test('approve names a plugin that is not in the default', async t => {
+  await assert.rejects(approve({ root: rootWith(t), name: 'nope', ...networkOf(t, {}, {}) }), /nope/)
 })
