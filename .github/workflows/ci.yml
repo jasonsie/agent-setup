@@ -50,7 +50,10 @@ jobs:
     outputs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
+      # The one job with a write token unpacks outside archives: keep the token out of .git/config.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
