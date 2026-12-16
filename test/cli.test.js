@@ -45,9 +45,11 @@ function unpack(bundle) {
 
 function toolsOn(names) {
   const folder = tempFolder('path')
+  // GNU tar runs gzip as its own program for -z.
   const found = {
     node: NODE,
     tar: execFileSync('which', ['tar'], { encoding: 'utf8' }).trim(),
+    gzip: execFileSync('which', ['gzip'], { encoding: 'utf8' }).trim(),
     npm: execFileSync('which', ['npm'], { encoding: 'utf8' }).trim(),
   }
   for (const name of names) symlinkSync(found[name], join(folder, name))
@@ -57,7 +59,7 @@ function toolsOn(names) {
 function makeDevice({ npm = true, home: given } = {}) {
   const home = given ?? join(tempFolder('home'), 'my home')
   mkdirSync(home, { recursive: true })
-  const path = [toolsOn(npm ? ['node', 'tar', 'npm'] : ['node', 'tar']), join(home, '.local/bin')].join(':')
+  const path = [toolsOn(npm ? ['node', 'tar', 'gzip', 'npm'] : ['node', 'tar', 'gzip']), join(home, '.local/bin')].join(':')
   return { home, path }
 }
 
@@ -292,7 +294,7 @@ test('a run with ~/.local/bin off PATH prints the line to add', async () => {
   const source = makeSource()
   const bundle = await makeBundle(source)
   const off = makeDevice()
-  off.path = toolsOn(['node', 'tar', 'npm'])
+  off.path = toolsOn(['node', 'tar', 'gzip', 'npm'])
   const result = fromCheckout(off, source, [], bundle)
   assert.equal(result.code, 0, result.both)
   assert.match(result.out, /export PATH="\$HOME\/\.local\/bin:\$PATH"/)
@@ -426,7 +428,7 @@ function fakeNpm(device, served) {
   const lines = Object.entries(served).map(([part, file]) => `  *${part}*) /bin/cp "${file}" ./agent-setup-served.tgz ;;`)
   writeFileSync(join(dirname(log), 'npm'), `#!/bin/sh\necho "$2" >> "${log}"\ncase "$2" in\n${lines.join('\n')}\n  *) exit 1 ;;\nesac\n`)
   chmodSync(join(dirname(log), 'npm'), 0o755)
-  device.path = [dirname(log), toolsOn(['node', 'tar']), join(device.home, '.local/bin')].join(':')
+  device.path = [dirname(log), toolsOn(['node', 'tar', 'gzip']), join(device.home, '.local/bin')].join(':')
   return log
 }
 
