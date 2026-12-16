@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# Runs on main go one after another in start order, so the newest merge publishes last and stays Latest.
+# A run waiting behind another is replaced by a newer waiting run; only the newest ever releases.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
@@ -41,10 +47,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # Releases are numbered by run, so two at once could publish out of order.
-    concurrency:
-      group: release
-      cancel-in-progress: false
     outputs:
       tag: ${{ steps.release.outputs.tag }}
     steps:
