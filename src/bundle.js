@@ -84,7 +84,8 @@ function releaseUrl(repository, version) {
   const match = REPOSITORY.exec(text ?? '')
   if (!match) throw new Error(`repository "${text}" is not a GitHub repository`)
   if (version !== undefined && !VERSION.test(version)) throw new Error(`version "${version}" is not a plain version`)
-  const path = version === undefined ? 'releases/latest/download' : `releases/download/v${version}`
+  // The tag is v plus the version; `update v1.2.0` names the same release as `update 1.2.0`.
+  const path = version === undefined ? 'releases/latest/download' : `releases/download/v${version.replace(/^v/, '')}`
   return `https://github.com/${match[1]}/${path}/agent-setup.tgz`
 }
 

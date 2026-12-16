@@ -433,6 +433,17 @@ test('a bare run on an installed copy with altered plugins puts back its own ver
   assert.match(readFileSync(join(share(device), 'current/plugins/house-style/SKILL.md'), 'utf8'), /^---/)
 })
 
+// Ledger 198: the release tag is v plus the version, and the owner may type either.
+test('update v1.1.0 asks for the v1.1.0 release, not vv1.1.0', async () => {
+  const { device } = await installed()
+  const next = await makeBundle(makeSource({ rules: 'rules v2\n' }), '1.1.0')
+  const log = fakeNpm(device, { '/releases/download/v1.1.0/': next })
+  const result = agentSetup(device, ['update', 'v1.1.0'])
+  assert.equal(result.code, 0, result.both)
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /vv/)
+  assert.equal(claudeRules(device), 'rules v2\n')
+})
+
 test('check on an installed copy with altered plugins names them and downloads nothing', async () => {
   const { device } = await installed()
   const log = fakeNpm(device, {})
