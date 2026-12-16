@@ -169,7 +169,7 @@ test('each skill that rules.md names is a skill in the default', () => {
 test('each of your plugins has a SKILL.md named like its folder', () => {
   const d = loadDefault(repoRoot)
   const own = Object.entries(d.plugins).filter(([, plugin]) => !plugin.source).map(([name]) => name)
-  assert.deepEqual(own.sort(), ['house-style', 'onboard', 'tutor'])
+  assert.deepEqual(own.sort(), ['affaan-onboard', 'house-style', 'tutor'])
   for (const name of own) {
     const text = readFileSync(join(repoRoot, 'plugins', name, 'SKILL.md'), 'utf8')
     assert.match(text, new RegExp(`^---\\n(?:.*\\n)*?name: ${name}\\n`), name)

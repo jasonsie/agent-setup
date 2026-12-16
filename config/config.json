@@ -16,7 +16,7 @@
   "plugins": {
     "house-style": {},
     "tutor": {"needs": ["house-style"]},
-    "onboard": {
+    "affaan-onboard": {
       "accepted": {
         "hidden-text facts.py 8805cc1a422ed5ea3068ba4b7323acce": "strips a byte-order mark from a file's first line"
       }

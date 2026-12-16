@@ -77,7 +77,7 @@ test('our file edited on the device asks; the backup holds the edit', () => {
 test('a skill or dotfile that leaves the default is removed; an earlier file comes back', () => {
   const device = makeDevice()
   put(device.home, { '.config/ghostty/config': 'my ghostty' })
-  const config = makeDefault({ tutor: {}, onboard: {} })
+  const config = makeDefault({ tutor: {}, 'affaan-onboard': {} })
   const { next } = converge(device, config, EMPTY)
   assert.equal(read(device.backups, '.config/ghostty/config'), 'my ghostty')
   delete config.wanted.plugins.tutor
@@ -85,7 +85,7 @@ test('a skill or dotfile that leaves the default is removed; an earlier file com
   const result = converge(device, config, next)
   assert.ok(result.changes.every((c) => c.do === 'remove' && c.asks))
   assert.ok(!existsSync(join(device.home, '.claude/skills/tutor')))
-  assert.ok(lstatSync(join(device.home, '.claude/skills/onboard')).isSymbolicLink())
+  assert.ok(lstatSync(join(device.home, '.claude/skills/affaan-onboard')).isSymbolicLink())
   assert.equal(read(device.home, '.config/ghostty/config'), 'my ghostty')
   assert.ok(!('.claude/skills/tutor' in result.next.links))
 })
