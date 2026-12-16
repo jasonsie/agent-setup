@@ -1,0 +1,31 @@
+{
+  "settings": {
+    "claude-code": {"model": "opus", "effortLevel": "high", "advisorModel": "opus"},
+    "codex": {
+      "approval_policy": "on-request",
+      "sandbox_mode": "workspace-write",
+      "model": "gpt-6-luna",
+      "model_reasoning_effort": "xhigh"
+    },
+    "pi": {"defaultProvider": "anthropic", "defaultModel": "claude-opus-5-5"},
+    "antigravity": {"enableTerminalSandbox": true}
+  },
+  "mcp": {
+    "context7": {"command": "npx", "args": ["-y", "@upstash/context7-mcp"]}
+  },
+  "plugins": {
+    "house-style": {},
+    "tutor": {"needs": ["house-style"]},
+    "onboard": {},
+    "mattpocock-skills": {"source": "github:sieener/skill", "tag": "mattpocock-skills--v1.3.2-sieener.3"},
+    "diagram-design": {"source": "github:sieener/diagram-design", "tag": "diagram-design--v2.6.262-sieener.1"},
+    "archify": {"source": "github:sieener/archify", "tag": "archify--v3.3.5-sieener.2"},
+    "superpowers": {
+      "source": "github:sieener/superpowers",
+      "tag": "superpowers--v7.1.0-sieener.1",
+      "agents": ["codex", "pi", "antigravity"]
+    },
+    "agent-skills": {"source": "github:sieener/agent-skills", "tag": "agent-skills--v0.6.19-sieener.3"},
+    "pattern-dev": {"source": "github:sieener/pattern-dev", "tag": "pattern-dev--v1.0.0-sieener.1"}
+  }
+}

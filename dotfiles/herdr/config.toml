@@ -1,0 +1,109 @@
+onboarding = false
+
+[theme]
+name = "nord"
+
+auto_switch = false
+[ui]
+pane_gaps = false
+# wrap_pane_focus = true
+hide_tab_bar_when_single_tab = true
+copy_on_select = false
+# No left sidebar by default; toggle with prefix+b
+sidebar_start_collapsed = true
+window_title = "{workspace}: {terminal_title}"
+status_indicators = "symbols"
+
+[ui.toast]
+delivery = "system"
+
+# Agents list: icon and tab name; herdr-title's label (type › status › result); space and CLI.
+# Colors are solarized's, not the one-dark ones in ai-dotfiles' herdr-title/SKILL.md.
+[ui.sidebar.agents]
+rows = [
+  ["state_icon", { token = "tab", fg = "#93a1a1", bold = true }],
+  [{ token = "state_text", rules = [{ contains = "› done", fg = "#859900" }, { contains = "idle", fg = "#859900" }, { contains = "wait", fg = "#dc322f", bold = true }, { contains = "run", fg = "#b58900" }, { contains = "working", fg = "#b58900" }] }],
+  ["machine", "workspace", "agent"],
+]
+
+# Claude: the rows above plus its session summary (its terminal title)
+[ui.sidebar.agents.rows_by_agent]
+claude = [
+  ["state_icon", { token = "tab", fg = "#93a1a1", bold = true }],
+  [{ token = "state_text", rules = [{ contains = "› done", fg = "#859900" }, { contains = "idle", fg = "#859900" }, { contains = "wait", fg = "#dc322f", bold = true }, { contains = "run", fg = "#b58900" }, { contains = "working", fg = "#b58900" }] }],
+  ["machine", "workspace", "agent"],
+  ["terminal_title_stripped"],
+]
+
+[ui.sound.agents]
+claude = "off"
+
+[terminal]
+new_cwd = "follow"
+
+[keys]
+# action key
+prefix = "ctrl+t"
+
+# Reload settings
+reload_config = "prefix+r"
+resize_mode = ""
+
+detach = "prefix+d"
+new_tab = "ctrl+shift+c"
+new_workspace = "prefix+c"
+rename_workspace = "prefix+shift+r"
+close_workspace = "prefix+shift+x"
+rename_tab = ["prefix+comma", "ctrl+shift+r"]
+close_tab = ["prefix+&", "ctrl+shift+x"]
+copy_mode = "prefix+["
+# Arrows change tabs; panes use ctrl+shift+hjkl (macOS Mission Control owns ctrl+shift+up/down)
+previous_tab = ["prefix+p", "ctrl+shift+left"]
+next_tab = ["prefix+n", "ctrl+shift+right"]
+last_pane = "prefix+;"
+
+focus_pane_left = ["prefix+h", "ctrl+shift+h"]
+focus_pane_down = ["prefix+j", "ctrl+shift+j"]
+focus_pane_up = ["prefix+k", "ctrl+shift+k"]
+focus_pane_right = ["prefix+l", "ctrl+shift+l"]
+
+# tmux-pain-control: pane resizing
+resize_pane_left = "prefix+shift+h"
+resize_pane_down = "prefix+shift+j"
+resize_pane_up = "prefix+shift+k"
+resize_pane_right = "prefix+shift+l"
+
+# Workspace switching
+previous_workspace = ["ctrl+shift+[", "ctrl+{", "ctrl+shift+up"]
+next_workspace = ["ctrl+shift+]", "ctrl+}", "ctrl+shift+down"]
+
+# Splits
+split_vertical = ["prefix+|", "prefix+%", "prefix+backslash"]
+split_horizontal = ["prefix+minus", 'prefix+"', "prefix+_"]
+
+goto = "prefix+u"
+open_notification_target = "prefix+shift+o"
+
+# Direct agent focus
+focus_agent = "ctrl+shift+1..9"
+
+# Open current directory
+[[keys.command]]
+key = "prefix+o"
+type = "shell"
+command = 'open "$HERDR_ACTIVE_PANE_CWD"'
+
+# Kill all other panes in the current tab
+[[keys.command]]
+key = "prefix+e"
+type = "shell"
+command = '''herdr pane list | jq -r --arg t "$HERDR_ACTIVE_TAB_ID" --arg p "$HERDR_ACTIVE_PANE_ID" '.result.panes[] | select(.tab_id == $t and .pane_id != $p) | .pane_id' | xargs -n1 herdr pane close'''
+
+# Display lazygit
+[[keys.command]]
+key = "prefix+g"
+type = "pane"
+command = 'cd "$HERDR_ACTIVE_PANE_CWD" && lazygit'
+
+[experimental]
+pane_history = true
