@@ -260,7 +260,7 @@ test('a changed default for a server we wrote replaces it: remove then add throu
   const { claude, env } = fakeClaude()
   const moved = { command: 'npx', args: ['-y', 'context7@2'] }
   put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: CONTEXT7 } }),
-    '.pi/agent/mcp.json': JSON.stringify({ mcpServers: { context7: { ...CONTEXT7, env: { A: '1' } } } }) })
+    '.pi/agent/mcp.json': JSON.stringify({ mcpServers: { context7: { type: 'stdio', ...CONTEXT7, env: {} } } }) })
   const state = { settings: {}, mcp: {
     'claude-code': { path: '.claude.json', servers: { context7: CONTEXT7 } },
     pi: { path: '.pi/agent/mcp.json', servers: { context7: CONTEXT7 } },
@@ -271,7 +271,7 @@ test('a changed default for a server we wrote replaces it: remove then add throu
   assert.deepEqual(runs[0].undo, [claude, 'mcp', 'add', '-s', 'user', 'context7', '--', 'npx', '-y', '@upstash/context7-mcp'])
   assert.deepEqual(runs[1].undo, [claude, 'mcp', 'remove', '-s', 'user', 'context7'])
   apply(part.changes, { home, run })
-  assert.deepEqual(readKeys(read(home, '.pi/agent/mcp.json'), 'json'), { mcpServers: { context7: { ...moved, env: { A: '1' } } } })
+  assert.deepEqual(readKeys(read(home, '.pi/agent/mcp.json'), 'json'), { mcpServers: { context7: { type: 'stdio', ...moved, env: {} } } })
   assert.deepEqual(part.state.mcp.pi.servers, { context7: moved })
 })
 
@@ -376,4 +376,48 @@ test('an object key that was absent comes back only if live equals what we wrote
   assert.deepEqual(second.changes, [])
   assert.equal(second.left.length, 1)
   assert.match(second.left[0].why, /packages/)
+})
+
+const claimedPi = { settings: {}, mcp: { pi: { path: '.pi/agent/mcp.json', servers: { context7: CONTEXT7 } } } }
+const claimedClaude = { settings: {}, mcp: { 'claude-code': { path: '.claude.json', servers: { context7: CONTEXT7 } } } }
+const withKey = { ...CONTEXT7, env: { CONTEXT7_API_KEY: 'k' } }
+
+test('a server we wrote that gained a device field is left, not removed (file path)', () => {
+  const { home, backups } = makeDevice()
+  const text = JSON.stringify({ mcpServers: { context7: withKey } })
+  put(home, { '.pi/agent/mcp.json': text })
+  const part = planFor(home, backups, null, claimedPi)
+  assert.deepEqual(part.changes, [])
+  assert.equal(part.left.length, 1)
+  assert.match(part.left[0].why, /context7.*changed since agent-setup wrote it/)
+})
+
+test('a server we wrote that gained a device field is left, not removed (claude path)', () => {
+  const { home, backups } = makeDevice()
+  const { env } = fakeClaude()
+  put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: withKey } }) })
+  const part = planFor(home, backups, null, claimedClaude, env)
+  assert.deepEqual(part.changes, [])
+  assert.equal(part.left.length, 1)
+})
+
+test('a changed default does not replace a server that gained a device field; it warns and drops the claim', () => {
+  const { home, backups } = makeDevice()
+  const { env } = fakeClaude()
+  const moved = { command: 'npx', args: ['-y', 'context7@2'] }
+  put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: withKey } }) })
+  const part = planFor(home, backups, { settings: {}, mcp: { context7: moved } }, claimedClaude, env)
+  assert.deepEqual(part.changes.filter((c) => c.do === 'run'), [])
+  assert.equal(part.warnings.length, 1)
+  assert.deepEqual(part.left, [])
+  assert.equal(part.state.mcp['claude-code'], undefined)
+})
+
+test('type stdio and an empty env, as claude writes them, still count as ours', () => {
+  const { home, backups } = makeDevice()
+  const { claude, env } = fakeClaude()
+  put(home, { '.claude.json': JSON.stringify({ mcpServers: { context7: { type: 'stdio', ...CONTEXT7, env: {} } } }) })
+  const part = planFor(home, backups, null, claimedClaude, env)
+  assert.deepEqual(part.changes.map((c) => c.argv), [[claude, 'mcp', 'remove', '-s', 'user', 'context7']])
+  assert.deepEqual(part.left, [])
 })

@@ -70,6 +70,16 @@ function serverOps({ key, claude, live, path, app }) {
   }
 }
 
+const isEmpty = (value) => value === undefined || value === null || value === '' || (typeof value === 'object' && Object.keys(value).length === 0)
+
+// Still what we wrote: nothing the device added, bar what `claude mcp add` writes itself (type stdio, an empty env).
+function stillOurs(live, mine) {
+  if (!holds(live, mine)) return false
+  return Object.entries(live).every(([field, value]) => (
+    Object.hasOwn(mine, field) || isEmpty(value) || (field === 'type' && value === 'stdio')
+  ))
+}
+
 function planServers({ app, live, wanted, claimed, path, claude }) {
   const result = { edits: [], runs: [], left: [], warnings: [], servers: {} }
   const found = isObject(live[app.mcp.key]) ? live[app.mcp.key] : {}
@@ -85,7 +95,7 @@ function planServers({ app, live, wanted, claimed, path, claude }) {
     } else if (!Object.hasOwn(found, name)) {
       apply(ops.add(name, entry))
       result.servers[name] = entry
-    } else if (mine && holds(found[name], mine)) {
+    } else if (mine && stillOurs(found[name], mine)) {
       apply(ops.replace(name, entry, mine))
       result.servers[name] = entry
     } else {
@@ -94,7 +104,7 @@ function planServers({ app, live, wanted, claimed, path, claude }) {
   }
   for (const [name, mine] of Object.entries(claimed)) {
     if (Object.hasOwn(wanted, name) || !Object.hasOwn(found, name)) continue
-    if (holds(found[name], mine)) apply(ops.remove(name, mine))
+    if (stillOurs(found[name], mine)) apply(ops.remove(name, mine))
     else result.left.push({ path, why: `${name}: changed since agent-setup wrote it; left as it is` })
   }
   return result
