@@ -22,19 +22,19 @@
       }
     },
     "matt-skills": {
-      "source": "github:sieener/skill",
-      "tag": "mattpocock-skills--v1.3.2-sieener.3",
-      "commit": "8b151e4a4d865ec16e11da78c774885884b5cb34",
-      "checksum": "sha256-tree:f0ac48572607b701e878a8942041233686191d0ec45db50231aebc87e598963b",
+      "source": "github:sieener/matt-skills",
+      "tag": "matt-skills--v1.3.2-sieener.4",
+      "commit": "95761863f1bdef06cd40d8f5f88f3db4119e18bc",
+      "checksum": "sha256-tree:8fda18c5d74ea970290b8cdcecfae92b8208834d332df7659d4b96f3fe99f70d",
       "accepted": {
         "skips-safety matt-setup-pre-commit/SKILL.md 8d1899ebea7a4363d0b567ae4a2a2a71": "says --no-verify is not the fix"
       }
     },
     "cathryn-diagram-design": {
-      "source": "github:sieener/diagram-design",
-      "tag": "diagram-design--v2.6.262-sieener.1",
-      "commit": "4a32b9fa83a4a448eb7aa1111b4551a445d12387",
-      "checksum": "sha256-tree:439402d3a4db3f51694d9d18fe9825be9d1f465dfd6e9bf6e947694e78e5f603",
+      "source": "github:sieener/cathryn-diagram-design",
+      "tag": "cathryn-diagram-design--v2.6.262-sieener.2",
+      "commit": "c4df1ca3ce995dab418248c35a25d170f0237346",
+      "checksum": "sha256-tree:2334ce1e38e2fae1a117e3de76423d8513fd51414e501755b734415b3da5c0a7",
       "accepted": {
         "hidden-text diagram-design/references/export.md a9dffc1b3822c82a08f76ed29766bfc4": "rules for XML comments, in inline code",
         "hidden-text diagram-design/references/export.md 51db64e58b240a41dab01224a2672f9a": "a placeholder comment in an SVG example",
@@ -48,10 +48,10 @@
       }
     },
     "tt-a1i-archify": {
-      "source": "github:sieener/archify",
-      "tag": "archify--v3.3.5-sieener.2",
-      "commit": "95c2f08cc209680aca1685fa45e249a6faf2bd02",
-      "checksum": "sha256-tree:04b966ec48853ca431734eb09b88e095af1710dcbe17299e70664ef3c7b18773",
+      "source": "github:sieener/tt-a1i-archify",
+      "tag": "tt-a1i-archify--v3.3.5-sieener.3",
+      "commit": "00ede1ca02eb5a1ba13f527f20fb80004ae83f99",
+      "checksum": "sha256-tree:e8cfd384eeff350a282e91ef8673d903b8f6ce0b5d5abce34ad46ef313cf1dc2",
       "accepted": {
         "secrets-path archify/explainer/sources.mjs e91bb7abd14fa130c0e64126eb50019b": "secret file names the explainer refuses to read",
         "hidden-text archify/explainer/vendor/pele/chunks/EJ5KOXYD.js 67df3b61eaa9deca92d5e94dca479f32": "a vendored YAML parser's escape table (pele, MIT)",
@@ -65,11 +65,11 @@
       }
     },
     "obra-superpowers": {
-      "source": "github:sieener/superpowers",
-      "tag": "superpowers--v7.1.0-sieener.1",
+      "source": "github:sieener/obra-superpowers",
+      "tag": "obra-superpowers--v7.1.0-sieener.2",
       "agents": ["codex", "pi", "antigravity"],
-      "commit": "d1d757f195309de22ffa0a46ca9df5d88c811ff4",
-      "checksum": "sha256-tree:37bcd88dc8637b25e85d7e9a438b95f63e60522c8351b85f53ab3277d52c3330",
+      "commit": "f9054a8913d236fb2a02b956c6c11942820b0d83",
+      "checksum": "sha256-tree:2844ceac670710c57bd6bb48888888f0d8ac1004a5f2b94f56a8f0f7dec96ef1",
       "accepted": {
         "hidden-text obra-brainstorming/visual-companion.md 99f20cf6bd740c32a009d20d7fa98b07": "a placeholder comment in an HTML example",
         "hidden-text obra-brainstorming/visual-companion.md 8aba816b0b2d027245e3333327a78bea": "a placeholder comment in an HTML example",
@@ -82,15 +82,15 @@
       }
     },
     "addy-agent-skills": {
-      "source": "github:sieener/agent-skills",
-      "tag": "agent-skills--v0.6.19-sieener.3",
-      "commit": "7cde13465964877aa2cb23ddfef27d0553b04d69",
+      "source": "github:sieener/addy-agent-skills",
+      "tag": "addy-agent-skills--v0.6.19-sieener.4",
+      "commit": "444bdbf64a669f482d9f01ebb3e4bacf6b73fac6",
       "checksum": "sha256-tree:0f1ecff0bd2600515a49d8d603e6d4553edba1c1ed55fa840869cf1669004379",
       "accepted": {
         "skips-safety addy-constraint-driven-development/SKILL.md 7e1b6142e38870d256d60f6b5ee5a9e7": "lists passing --no-verify as a warning sign",
         "hidden-text addy-source-driven-development/SKILL.md 76cbe51589968716b06e7bd5ceb988ec": "upstream's note: injection examples are described, not quoted"
       }
     },
-    "addy-pattern-dev": {"source": "github:sieener/pattern-dev", "tag": "pattern-dev--v1.0.0-sieener.1", "commit": "c0bb6820690a4c33ddaf6f8ee25457a57d480f5e", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"}
+    "addy-pattern-dev": {"source": "github:sieener/addy-pattern-dev", "tag": "addy-pattern-dev--v1.0.0-sieener.2", "commit": "81e4490520957409c98fa240e48ef45ff279e524", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"}
   }
 }
