@@ -1,0 +1,40 @@
+// Where each agent reads things, as paths from the home folder.
+export const APPS = {
+  'claude-code': {
+    name: 'Claude Code',
+    command: 'claude',
+    skills: '.claude/skills',
+    rules: '.claude/CLAUDE.md',
+    settings: { path: '.claude/settings.json', format: 'json' },
+    // A running Claude Code rewrites ~/.claude.json itself, so its own command edits it.
+    mcp: { path: '.claude.json', format: 'json', key: 'mcpServers', viaCommand: true },
+    folder: { variable: 'CLAUDE_CONFIG_DIR', path: '.claude' },
+  },
+  codex: {
+    name: 'Codex',
+    command: 'codex',
+    skills: '.agents/skills',
+    rules: '.codex/AGENTS.md',
+    rulesOverride: '.codex/AGENTS.override.md',
+    settings: { path: '.codex/config.toml', format: 'toml' },
+    mcp: { path: '.codex/config.toml', format: 'toml', key: 'mcp_servers' },
+    folder: { variable: 'CODEX_HOME', path: '.codex' },
+  },
+  pi: {
+    name: 'Pi',
+    command: 'pi',
+    skills: '.agents/skills',
+    rules: '.pi/agent/AGENTS.md',
+    settings: { path: '.pi/agent/settings.json', format: 'json' },
+    mcp: { path: '.pi/agent/mcp.json', format: 'json', key: 'mcpServers' },
+    folder: { variable: 'PI_CODING_AGENT_DIR', path: '.pi/agent' },
+  },
+  antigravity: {
+    name: 'Antigravity',
+    command: 'agy',
+    skills: '.gemini/config/skills',
+    rules: '.gemini/GEMINI.md',
+    settings: { path: '.gemini/antigravity-cli/settings.json', format: 'json' },
+    mcp: { path: '.gemini/config/mcp_config.json', format: 'json', key: 'mcpServers' },
+  },
+}
