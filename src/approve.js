@@ -246,7 +246,7 @@ export function rewriteEntry(text, name, change) {
 // ---- approve
 
 const findingLine = (finding, reason) =>
-  `  ${finding.id}\n    ${finding.where}: ${finding.text.trim().slice(0, 160)}${reason ? `\n    reason: ${reason}` : ''}`
+  `  ${finding.id}\n    ${finding.where}: ${finding.text.replace(/^[ \t]+|[ \t]+$/g, '').slice(0, 160)}${reason ? `\n    reason: ${reason}` : ''}`
 
 function skillNamesIn(folder) {
   if (!isRealFolder(folder)) return []
@@ -384,7 +384,7 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
     }
     const found = new Map(scan(folder).map(finding => [finding.id, finding]))
     for (const [id, finding] of found) {
-      if (!plugin.accepted[id]?.trim()) fail(`finding with no reason: ${id} (${finding.where}: ${finding.text.trim().slice(0, 100)})`)
+      if (!plugin.accepted[id]?.trim()) fail(`finding with no reason: ${id} (${finding.where}: ${escapeControls(finding.text.replace(/^[ \t]+|[ \t]+$/g, '').slice(0, 100))})`)
     }
     for (const id of Object.keys(plugin.accepted)) {
       if (!found.has(id)) fail(`accepted finding no longer exists: ${id}`)

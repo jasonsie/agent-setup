@@ -428,3 +428,11 @@ test('approve shows no control character from a plugin, in findings or in the di
   assert.doesNotMatch(shown, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/)
   assert.match(shown, /\\x1b\[8mhidden\\x0dshown/)
 })
+
+test('approve shows a trailing control character of a finding as an escape', async t => {
+  const root = rootWith(t)
+  const hostile = { 'skills/a/SKILL.md': `${SKILL('a')}${RISKY}\u000b\n` }
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: hostile }, { 'github:o/r#v1': COMMIT })
+  await approve({ root, name: 'outside', ...network })
+  assert.match(network.printed.join('\n'), /a\/SKILL\.md:5: git commit --no-verify\\x0b\n/)
+})
