@@ -1,0 +1,10 @@
+/plugins/mattpocock-skills/
+/plugins/diagram-design/
+/plugins/archify/
+/plugins/superpowers/
+/plugins/agent-skills/
+/plugins/pattern-dev/
+node_modules/
+*.tgz
+.DS_Store
+__pycache__/

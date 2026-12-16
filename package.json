@@ -1,0 +1,14 @@
+{
+  "name": "agent-setup",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": "github:jasonsie/agent-setup",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
