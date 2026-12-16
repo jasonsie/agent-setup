@@ -5,7 +5,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { ConfigError, loadDefault } from './config.js'
-import { scan } from './scan.js'
+import { escapeControls, scan } from './scan.js'
 
 const SOURCE = /^github:([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
 const COMMIT = /^[0-9a-f]{40}$/
@@ -307,7 +307,9 @@ async function showChanges({ source, earlier, commit, folder, download, print })
 
 // Fetches an outside plugin at its tag's commit (or reads your own), scans it, shows what a person must read, and
 // records the commit and the findings in config.json.
-export async function approve({ root, name, resolveTag: resolve = resolveTag, download = downloadCommit, print = console.log }) {
+export async function approve({ root, name, resolveTag: resolve = resolveTag, download = downloadCommit, print: show = console.log }) {
+  // Plugin text reaches the owner's terminal only with its control characters escaped.
+  const print = line => show(escapeControls(line))
   const { plugins } = loadDefault(root)
   const plugin = plugins[name]
   if (!plugin) throw new Error(`no plugin named ${name} in config/config.json`)
@@ -328,16 +330,24 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
     : `${name}: ${findings.length} finding(s)\n${findings.map(finding => findingLine(finding, accepted[finding.id])).join('\n')}`)
   if (plugin.source) await showChanges({ source: plugin.source, earlier: plugin.commit, commit, folder, download, print })
   const path = join(root, 'config/config.json')
-  writeFileSync(path, rewriteEntry(readFileSync(path, 'utf8'), name, entry => {
+  const before = readFileSync(path, 'utf8')
+  const after = rewriteEntry(before, name, entry => {
     const next = {}
     for (const [key, value] of Object.entries(entry)) {
-      next[key] = key === 'commit' ? commit : key === 'accepted' ? accepted : value
+      next[key] = key === 'commit' ? (commit ?? value) : key === 'accepted' ? accepted : value
     }
     if (commit && !('commit' in next)) next.commit = commit
     if (!('accepted' in next) && findings.length > 0) next.accepted = accepted
     return next
-  }))
-  loadDefault(root)
+  })
+  JSON.parse(after)
+  writeFileSync(path, after)
+  try {
+    loadDefault(root)
+  } catch (error) {
+    writeFileSync(path, before)
+    throw error
+  }
   const unexplained = Object.values(accepted).filter(reason => reason.trim() === '').length
   if (unexplained > 0) print(`Write a reason for each of the ${unexplained} finding(s) in config/config.json, or drop the plugin.`)
   return { commit, findings, accepted }

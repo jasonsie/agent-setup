@@ -406,3 +406,25 @@ test('checkAll reports a config that does not load', async t => {
   assert.equal(problems.length, 1)
   assert.match(problems[0].why, /x.*tag/)
 })
+
+// ---- review fixes
+
+test('approve for your own plugin that carries a commit keeps it and writes valid JSON', async t => {
+  const config = CONFIG.replace('"tutor": {"needs": ["house-style"]}', `"tutor": {"needs": ["house-style"], "commit": "${COMMIT}"}`)
+  const root = rootWith(t, config, { 'house-style': SKILL('house-style'), tutor: `${SKILL('tutor')}${RISKY}\n` })
+  await approve({ root, name: 'tutor', ...networkOf(t, {}, {}) })
+  const tutor = entryOf(root, 'tutor')
+  assert.equal(tutor.commit, COMMIT)
+  assert.deepEqual(Object.values(tutor.accepted), [''])
+  assert.doesNotMatch(configOf(root), /undefined/)
+})
+
+test('approve shows no control character from a plugin, in findings or in the diff', async t => {
+  const hostile = { 'skills/a/SKILL.md': `${SKILL('a')}${RISKY} \u001b[8mhidden\rshown\n` }
+  const root = rootWith(t)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: hostile }, { 'github:o/r#v1': COMMIT })
+  await approve({ root, name: 'outside', ...network })
+  const shown = network.printed.join('\n')
+  assert.doesNotMatch(shown, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/)
+  assert.match(shown, /\\x1b\[8mhidden\\x0dshown/)
+})
