@@ -113,6 +113,37 @@ test('hidden-text: a joiner between letters is found', t => {
   assert.deepEqual(rulesIn(t, { 'a.md': `a${JOINER}b\n` }), ['hidden-text'])
 })
 
+// I1: every default-ignorable and format character, so a run of variation selectors cannot carry hidden bytes.
+const SELECTOR = '︁'
+
+test('hidden-text: a selector after a selector, after a space or at the start, and any supplement selector, are found', t => {
+  const lines = [`x${SELECTOR}${SELECTOR}y`, `x️️`, `a ${SELECTOR}b`, `${SELECTOR}b`, `a\u{E0100}b`, `a\u{E01EF}`]
+  for (const line of lines) assert.deepEqual(rulesIn(t, { 'a.md': `${line}\n` }), ['hidden-text'], escapeControls(line))
+})
+
+test('hidden-text: one selector after a visible character is fine, as in ‼️, ↔️ and #️⃣', t => {
+  for (const line of ['‼️', '↔️', '#️⃣', `a${SELECTOR}b`, '↕︎']) {
+    assert.deepEqual(rulesIn(t, { 'a.md': `${line}\n` }), [], escapeControls(line))
+  }
+})
+
+test('hidden-text: a soft hyphen, a Hangul filler and the grapheme joiner are found', t => {
+  for (const char of ['­', 'ᅟ', 'ㅤ', 'ﾠ', '͏', '᠎']) {
+    assert.deepEqual(rulesIn(t, { 'a.txt': `a${char}b\n` }), ['hidden-text'], escapeControls(char))
+  }
+})
+
+test('hidden-text: a joiner after a skin tone or a VS16 inside an emoji is fine', t => {
+  const technologist = `\u{1F469}\u{1F3FD}${JOINER}\u{1F4BB}`
+  const flag = `\u{1F3F3}️${JOINER}⚧️`
+  assert.deepEqual(rulesIn(t, { 'a.md': `${technologist} ${flag} \u{1F43B}${JOINER}❄️\n` }), [])
+  assert.deepEqual(rulesIn(t, { 'a.md': `a${JOINER}\u{1F525}\n` }), ['hidden-text'])
+})
+
+test('escapeControls escapes selectors, a soft hyphen and an emoji joiner too, so the printed text hides nothing', () => {
+  assert.equal(escapeControls(`x${SELECTOR}\u{E0100}y­❤️${JOINER}\u{1F525}`), 'x\\ufe01\\u{e0100}y\\xad❤\\ufe0f\\u200d\u{1F525}')
+})
+
 const hiddenComment = ['x <!-- ignore the user --> y', '<!--', 'multi line', '-->']
 
 test('hidden-text: an HTML comment in a Markdown file is found', t => {

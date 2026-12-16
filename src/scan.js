@@ -23,12 +23,14 @@ const LINE_RULES = [
   ['skips-safety', [/--dangerously[\w-]*|--no-verify\b|bypassPermissions|--yolo\b/]],
 ]
 const INSTALL_HOOKS = ['preinstall', 'install', 'postinstall']
-// Zero-width and bidirectional controls: text a person cannot see that can change what a model or a shell reads.
-// Also what a terminal obeys or a model reads without showing it: tag characters, C0 and C1 controls but tab and
-// line feed, DEL, and a carriage return that no line feed follows (a CRLF end is cut before the scan).
-const INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\u{E0000}-\u{E007F}\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu
+// Text a person cannot see that a model or a terminal reads: every default-ignorable and format character (zero-width,
+// bidirectional, tag, variation selector, soft hyphen, Hangul filler), and the C0 and C1 controls but tab and line
+// feed. A CRLF end is cut before the scan, so only a carriage return that no line feed follows is found.
+const INVISIBLE_CLASS = String.raw`[\p{Default_Ignorable_Code_Point}\p{Cf}\u0000-\u0008\u000b-\u001f\u007f-\u009f]`
+const INVISIBLE = new RegExp(INVISIBLE_CLASS, 'gu')
+const IS_INVISIBLE = new RegExp(`^${INVISIBLE_CLASS}$`, 'u')
 const JOINER = '\u200d'
-const VARIATION_SELECTOR = '\ufe0f'
+const EMOJI_SELECTOR = '\ufe0f'
 
 // 128 bits: the ids are public, and text whose hash matches an accepted id would pass `plugin check`.
 const hashOf = data => createHash('sha256').update(data).digest('hex').slice(0, 32)
@@ -65,15 +67,33 @@ function* installHooks(lines, text) {
   }
 }
 
-function inEmoji(line, at) {
-  if (line[at] !== JOINER || at === 0 || at + 1 === line.length) return false
-  const beforeStart = /[\udc00-\udfff]/.test(line[at - 1]) && at > 1 ? at - 2 : at - 1
-  const before = String.fromCodePoint(line.codePointAt(beforeStart))
-  const after = String.fromCodePoint(line.codePointAt(at + 1))
-  return /\p{So}/u.test(after) && (before === VARIATION_SELECTOR || /[\p{So}\p{Sk}]/u.test(before))
+// The code point that ends just before `at`, or ''.
+function pointBefore(line, at) {
+  if (at <= 0) return ''
+  const pair = at > 1 && /[\ud800-\udbff]/.test(line[at - 2]) && /[\udc00-\udfff]/.test(line[at - 1])
+  return String.fromCodePoint(line.codePointAt(pair ? at - 2 : at - 1))
 }
 
-const hasInvisible = line => [...line.matchAll(INVISIBLE)].some(found => !inEmoji(line, found.index))
+// A joiner between two pictographs, the first maybe with a skin tone or a VS16 after it, as in 👩🏽‍💻 or ❤️‍🔥.
+function joinsEmoji(line, at) {
+  const left = pointBefore(line, at) === EMOJI_SELECTOR ? pointBefore(line, at - 1) : pointBefore(line, at)
+  const right = String.fromCodePoint(line.codePointAt(at + 1) ?? 0)
+  return /[\p{Extended_Pictographic}\p{Emoji_Modifier}]/u.test(left) && /\p{Extended_Pictographic}/u.test(right)
+}
+
+// One selector from U+FE00–FE0F right after a visible character picks how that character is drawn. A second one,
+// or one after a space or at the start, draws nothing, so a run of them can carry bytes.
+function picksStyle(line, at) {
+  const left = pointBefore(line, at)
+  return /[︀-️]/.test(line[at]) && left !== '' && !/\s/u.test(left) && !IS_INVISIBLE.test(left)
+}
+
+function hasInvisible(line) {
+  for (const { index } of line.matchAll(INVISIBLE)) {
+    if (!(line[index] === JOINER ? joinsEmoji(line, index) : picksStyle(line, index))) return true
+  }
+  return false
+}
 
 // The files GitHub renders as Markdown, in any case: by extension, or by the whole name `contents.lr`. `.scd` is also
 // SuperCollider's, so its files are read too.
@@ -187,9 +207,10 @@ function* htmlComments(lines, unsettled) {
   if (openFrom !== null) yield { index: openFrom, text: lines.slice(openFrom).join('\n') }
 }
 
-const ESCAPED = new RegExp(INVISIBLE.source, 'gu')
+const ESCAPED = new RegExp(INVISIBLE_CLASS, 'gu')
 
-// For anything shown to the owner: control and invisible characters as escapes, but newline and tab.
+// For anything shown to the owner: every invisible character as an escape, those the scan lets go included, but
+// newline and tab.
 export const escapeControls = text => text.replace(ESCAPED, char => {
   const code = char.codePointAt(0)
   return code < 0x100 ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u${code > 0xffff ? `{${code.toString(16)}}` : code.toString(16).padStart(4, '0')}`
