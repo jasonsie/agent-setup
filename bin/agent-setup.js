@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, realpathSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
-import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { apply } from '../src/apply.js'
 import { approve, checkAll } from '../src/approve.js'
@@ -11,6 +10,7 @@ import { alteredPlugins, build, fetchBundle, readBuild } from '../src/bundle.js'
 import { ConfigError, loadDefault } from '../src/config.js'
 import { freeName, installSelf, linkOnOurPaths, paths, readState, removeSelf, saveState, stamp } from '../src/install.js'
 import { plan } from '../src/plan.js'
+import { waitForEnter } from '../src/prompt.js'
 import { escapeControls } from '../src/scan.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -33,17 +33,6 @@ function runCommand([program, ...args]) {
   if (result.error || result.status !== 0) {
     throw new Error(`${[program, ...args].join(' ')} failed: ${(result.error?.message ?? result.stderr).trim()}`)
   }
-}
-
-function waitForEnter() {
-  return new Promise((done) => {
-    const lines = createInterface({ input: process.stdin, output: process.stdout })
-    lines.question('Press Enter to continue, Ctrl-C to stop. ', () => {
-      lines.close()
-      done(true)
-    })
-    lines.on('close', () => done(false))
-  })
 }
 
 const shown = (path) => (path.startsWith(home + sep) ? `~/${relative(home, path)}` : path)
@@ -102,7 +91,8 @@ async function setUp(words) {
       complain(`plugins differ from the bundle's checksums: ${altered.join(', ')}`)
       return 1
     }
-    return runDownloaded(words)
+    // An installed copy puts its own version back; only a copy with no build.json takes the newest.
+    return runDownloaded(words, undefined)
   }
   if (command !== 'check') {
     const why = linkOnOurPaths(home)

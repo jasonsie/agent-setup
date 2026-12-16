@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
-  chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
-  symlinkSync, truncateSync, writeFileSync,
+  chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
+  symlinkSync, truncateSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -260,3 +260,71 @@ test('a file that is not ours at ~/.local/bin/agent-setup stays, and the run exi
   assert.equal(readFileSync(join(device.home, '.local/bin/agent-setup'), 'utf8'), 'someone else\n')
   assert.equal(claudeRules(device), 'rules v1\n')
 })
+
+// Drives the command on a terminal (a pty): waits for the prompt, runs `whileWaiting`'s write, then sends Enter.
+const PTY_DRIVER = `
+import json, os, pty, select, sys
+command, env, tamper = json.loads(sys.argv[1]), json.loads(sys.argv[2]), json.loads(sys.argv[3])
+pid, fd = pty.fork()
+if pid == 0:
+    os.execve(command[0], command, env)
+seen, sent = b'', False
+while True:
+    ready, _, _ = select.select([fd], [], [], 30)
+    if not ready:
+        break
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    seen += chunk
+    if b'Press Enter' in seen and not sent:
+        if tamper:
+            open(tamper['path'], 'w').write(tamper['text'])
+        os.write(fd, b'\\r')
+        sent = True
+_, status = os.waitpid(pid, 0)
+print(json.dumps({'code': os.waitstatus_to_exitcode(status), 'out': seen.decode(errors='replace'), 'prompted': sent}))
+`
+
+function onTerminal(device, args, { bundle, tamper } = {}) {
+  const env = { HOME: device.home, PATH: device.path, TMPDIR: process.env.TMPDIR ?? '/tmp', ...(bundle && { AGENT_SETUP_BUNDLE: bundle }) }
+  const command = [join(device.home, '.local/bin/agent-setup'), ...args]
+  const ran = spawnSync('python3', ['-I', '-c', PTY_DRIVER, JSON.stringify(command), JSON.stringify(env), JSON.stringify(tamper ?? null)], { encoding: 'utf8' })
+  assert.equal(ran.status, 0, ran.stderr)
+  return JSON.parse(ran.stdout)
+}
+
+// An installed device whose own CLAUDE.md edit makes the next update ask, with a v2 bundle that also changes settings.
+async function askingDevice() {
+  const { device } = await installed()
+  const next = await makeBundle(makeSource({ rules: 'rules v2\n', claudeModel: 'sonnet' }), '1.1.0')
+  writeFileSync(join(device.home, '.claude/CLAUDE.md'), 'my own edit\n')
+  return { device, next }
+}
+
+test('Enter on a terminal lets a run that asks go on', async () => {
+  const { device, next } = await askingDevice()
+  const result = onTerminal(device, ['update'], { bundle: next })
+  assert.equal(result.prompted, true)
+  assert.equal(result.code, 0, result.out)
+  assert.equal(claudeRules(device), 'rules v2\n')
+  assert.match(current(device), /^1\.1\.0-/)
+})
+
+test('a settings file saved while the run waits for Enter stops the run and loses nothing', async () => {
+  const { device, next } = await askingDevice()
+  const before = current(device)
+  const settings = join(device.home, '.claude/settings.json')
+  const saved = '{"model":"opus","theme":"saved while waiting"}\n'
+  const result = onTerminal(device, ['update'], { bundle: next, tamper: { path: settings, text: saved } })
+  assert.equal(result.code, 1, result.out)
+  assert.match(result.out, /changed since the plan/)
+  assert.equal(readFileSync(settings, 'utf8'), saved)
+  assert.equal(claudeRules(device), 'my own edit\n')
+  assert.equal(current(device), before)
+  assert.equal(readdirSync(share(device)).filter((name) => name !== 'current').length, 1)
+})
+
