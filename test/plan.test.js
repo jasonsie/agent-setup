@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, symlinkSync } from 'node:fs'
+import { chmodSync, mkdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { apply } from '../src/apply.js'
 import { plan } from '../src/plan.js'
 import { makeDefault, makeDevice, put } from './helpers.js'
 
@@ -66,7 +67,7 @@ test('a rules file we did not write asks and is backed up; the same bytes plan n
   const result = plan({ wanted, root, home, state: EMPTY, backups })
   const claude = result.changes.find((c) => c.path === join(home, '.claude/CLAUDE.md'))
   assert.equal(claude.asks, true)
-  assert.equal(claude.backup, true)
+  assert.equal(claude.backup, join(backups, '.claude/CLAUDE.md'))
   assert.equal(result.next.files['.claude/CLAUDE.md'].backup, join(backups, '.claude/CLAUDE.md'))
   assert.ok(!result.changes.some((c) => c.path.endsWith('.codex/AGENTS.md')))
   assert.ok(!('.codex/AGENTS.md' in result.next.files))
@@ -87,4 +88,79 @@ test('plan does not change the state it was given', () => {
   const state = structuredClone(EMPTY)
   plan({ wanted, root, home, state, backups })
   assert.deepEqual(state, EMPTY)
+})
+
+const converged = (config, device, state = EMPTY, backups = device.backups) => {
+  const result = plan({ ...config, home: device.home, state, backups })
+  apply(result.changes, { home: device.home, run: () => {} })
+  return result.next
+}
+
+test('plan needs the backups folder', () => {
+  const { root, wanted } = makeDefault()
+  const { home } = makeDevice()
+  assert.throws(() => plan({ wanted, root, home, state: EMPTY }), /backups/)
+})
+
+test('a folder that became a link keeps its owned entries and backups in next', () => {
+  const config = makeDefault({ tutor: {} })
+  const device = makeDevice()
+  put(device.home, { '.claude/CLAUDE.md': 'ORIGINAL' })
+  const state = converged(config, device)
+  const moved = join(device.home, '..', 'dotfiles claude')
+  mkdirSync(moved)
+  rmSync(join(device.home, '.claude'), { recursive: true })
+  symlinkSync(moved, join(device.home, '.claude'))
+  const result = plan({ ...config, home: device.home, state, backups: join(device.backups, '..', 't2') })
+  assert.ok(result.left.length >= 2)
+  assert.deepEqual(result.next.files['.claude/CLAUDE.md'], state.files['.claude/CLAUDE.md'])
+  assert.deepEqual(result.next.links['.claude/skills/tutor'], state.links['.claude/skills/tutor'])
+})
+
+test('our file replaced by a link goes to left and keeps its entry', () => {
+  const config = makeDefault()
+  const device = makeDevice()
+  put(device.home, { '.claude/CLAUDE.md': 'ORIGINAL', 'repo/CLAUDE.md': 'repo' })
+  const state = converged(config, device)
+  unlinkSync(join(device.home, '.claude/CLAUDE.md'))
+  symlinkSync(join(device.home, 'repo/CLAUDE.md'), join(device.home, '.claude/CLAUDE.md'))
+  const result = plan({ ...config, home: device.home, state, backups: join(device.backups, '..', 't2') })
+  assert.equal(result.left.length, 1)
+  assert.deepEqual(result.next.files['.claude/CLAUDE.md'], state.files['.claude/CLAUDE.md'])
+})
+
+test('our file deleted on the device: remove plans a restore of the original', () => {
+  const config = makeDefault()
+  const device = makeDevice()
+  put(device.home, { '.claude/CLAUDE.md': 'ORIGINAL' })
+  const state = converged(config, device)
+  unlinkSync(join(device.home, '.claude/CLAUDE.md'))
+  const result = plan({ ...config, wanted: null, home: device.home, state, backups: join(device.backups, '..', 't2') })
+  const change = result.changes.find((c) => c.path.endsWith('.claude/CLAUDE.md'))
+  assert.equal(change.restore, state.files['.claude/CLAUDE.md'].backup)
+  assert.equal(change.seen, 'absent')
+})
+
+test('a plugin missing from the copy keeps its links: none is planned for removal', () => {
+  const config = makeDefault({ tutor: {} })
+  const device = makeDevice()
+  const state = converged(config, device)
+  rmSync(join(config.root, 'plugins/tutor'), { recursive: true })
+  const result = plan({ ...config, home: device.home, state, backups: join(device.backups, '..', 't2') })
+  assert.equal(result.left.length, 1)
+  assert.deepEqual(paths(result, 'remove'), [])
+  assert.deepEqual(result.next.links, state.links)
+})
+
+test('an unreadable folder goes to left instead of throwing', () => {
+  const config = makeDefault()
+  const device = makeDevice()
+  mkdirSync(join(device.home, '.codex'))
+  chmodSync(join(device.home, '.codex'), 0o000)
+  try {
+    const result = plan({ ...config, home: device.home, state: EMPTY, backups: device.backups })
+    assert.ok(result.left.some((l) => l.path === join(device.home, '.codex/AGENTS.md')))
+  } finally {
+    chmodSync(join(device.home, '.codex'), 0o755)
+  }
 })

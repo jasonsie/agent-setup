@@ -1,15 +1,16 @@
 import { rmdirSync, symlinkSync, unlinkSync } from 'node:fs'
 import { dirname } from 'node:path'
 import {
-  backupPathFor, copyAside, fingerprint, linkAbove, look, makeFolders, moveAside, removeAny, replaceLink, writeFileAtomic,
+  copyAside, fingerprint, linkAbove, look, makeFolders, moveAside, removeAny, replaceLink, writeFileAtomic,
 } from './files.js'
 
 const changedError = (path) => new Error(`${path} changed since the plan`)
 
+// Write, link and remove must say what the plan saw there, and nothing is written through a link.
 function verify(change, home) {
   if (!change.path) return undefined
+  if (change.seen === undefined) throw new Error(`change for ${change.path} has no seen`)
   const here = look(change.path)
-  if (change.seen === undefined) return here
   if (fingerprint(here) !== change.seen || linkAbove(home, change.path)) throw changedError(change.path)
   return here
 }
@@ -29,9 +30,9 @@ function makeParents(path, { home, undoStack }) {
 }
 
 // A link goes where the old thing was, so it must move out of the way; a file about to be rewritten is copied.
-function saveBackup(change, here, { home, backups, undoStack }, { move = false } = {}) {
+function saveBackup(change, here, { undoStack }, { move = false } = {}) {
   if (!change.backup || here.kind === 'absent') return
-  const backup = backupPathFor(backups, home, change.path)
+  const backup = change.backup
   if (move || here.kind === 'dir') {
     moveAside(change.path, backup)
     undoStack.push(() => {
@@ -70,7 +71,7 @@ const actions = {
     const here = verify(change, context.home)
     saveBackup(change, here, context)
     context.undoStack.push(() => putBack(change.path, here))
-    unlinkSync(change.path)
+    if (here.kind !== 'absent') unlinkSync(change.path)
     if (change.restore) {
       context.undoStack.push(() => removeAny(change.path))
       copyAside(change.restore, change.path)
@@ -85,9 +86,9 @@ const actions = {
 }
 
 // Does every change in order. If one fails, undoes what was done and throws the first error.
-export function apply(changes, { home, backups, run }) {
+export function apply(changes, { home, run }) {
   const undoStack = []
-  const context = { home, backups, run, undoStack }
+  const context = { home, run, undoStack }
   try {
     for (const change of changes) actions[change.do](change, context)
   } catch (error) {

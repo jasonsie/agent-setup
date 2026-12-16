@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { apply } from '../src/apply.js'
@@ -11,7 +11,7 @@ const EMPTY = { version: 1, files: {}, links: {}, settings: {}, mcp: {} }
 // One run as the CLI does it: plan, apply, keep `next` as the state.
 function converge(device, { wanted, root }, state, backups = device.backups) {
   const result = plan({ wanted, root, home: device.home, state, backups })
-  apply(result.changes, { home: device.home, backups, run: () => {} })
+  apply(result.changes, { home: device.home, run: () => {} })
   return result
 }
 
@@ -126,7 +126,7 @@ test('a file that changes between plan and apply throws and leaves everything as
   const { changes } = plan({ ...config, home: device.home, state: EMPTY, backups: device.backups })
   writeFileSync(join(device.home, '.pi/agent/AGENTS.md'), 'saved by the agent meanwhile')
   const expected = { ...before, '/.pi/agent/AGENTS.md': 'saved by the agent meanwhile' }
-  assert.throws(() => apply(changes, { home: device.home, backups: device.backups, run: () => {} }), /changed since the plan/)
+  assert.throws(() => apply(changes, { home: device.home, run: () => {} }), /changed since the plan/)
   assert.deepEqual(snapshot(device.home), expected)
   assert.ok(!existsSync(join(device.backups, '.pi')))
 })
@@ -140,7 +140,7 @@ test('the third write fails: the first two are undone and state is as given', ()
   const { changes } = plan({ ...config, home: device.home, state, backups: device.backups })
   chmodSync(join(device.home, '.pi'), 0o500)
   try {
-    assert.throws(() => apply(changes, { home: device.home, backups: device.backups, run: () => {} }), /EACCES/)
+    assert.throws(() => apply(changes, { home: device.home, run: () => {} }), /EACCES/)
   } finally {
     chmodSync(join(device.home, '.pi'), 0o755)
   }
@@ -156,7 +156,41 @@ test('run changes call run(argv), and run(undo) when a later change fails', () =
     { do: 'link', path: join(device.home, 'x/link'), why: 'x', asks: false, seen: 'absent', target: '/t' },
     { do: 'link', path: join(device.home, 'x/link'), why: 'x again', asks: false, seen: 'absent', target: '/t' },
   ]
-  assert.throws(() => apply(changes, { home: device.home, backups: device.backups, run: (argv) => calls.push(argv) }), /changed since the plan/)
+  assert.throws(() => apply(changes, { home: device.home, run: (argv) => calls.push(argv) }), /changed since the plan/)
   assert.deepEqual(calls, [['tool', 'add'], ['tool', 'remove']])
   assert.ok(!existsSync(join(device.home, 'x')))
+})
+
+test('apply refuses a change that has no seen, and one under a folder that is a link', () => {
+  const device = makeDevice()
+  const elsewhere = join(device.home, '..', 'elsewhere')
+  mkdirSync(elsewhere)
+  symlinkSync(elsewhere, join(device.home, '.codex'))
+  const bare = { do: 'write', path: join(device.home, '.codex/config.toml'), why: 'x', asks: false, data: Buffer.from('x'), mode: 0o644 }
+  assert.throws(() => apply([bare], { home: device.home, run: () => {} }), /no seen/)
+  assert.throws(() => apply([{ ...bare, seen: 'absent' }], { home: device.home, run: () => {} }), /changed since the plan/)
+  assert.deepEqual(snapshot(elsewhere), {})
+})
+
+test('a backup never goes onto an existing path: apply throws and undoes everything', () => {
+  const device = makeDevice()
+  const config = makeDefault()
+  put(device.home, { '.claude/CLAUDE.md': 'ORIGINAL' })
+  const { next } = converge(device, config, EMPTY)
+  writeFileSync(join(device.home, '.claude/CLAUDE.md'), 'EDIT')
+  const before = snapshot(device.home)
+  const result = plan({ ...config, home: device.home, state: next, backups: device.backups })
+  assert.throws(() => apply(result.changes, { home: device.home, run: () => {} }), /already exists/)
+  assert.deepEqual(snapshot(device.home), before)
+  assert.equal(read(device.backups, '.claude/CLAUDE.md'), 'ORIGINAL')
+})
+
+test('remove gives back the original after the device edited then deleted our file', () => {
+  const device = makeDevice()
+  const config = makeDefault()
+  put(device.home, { '.claude/CLAUDE.md': 'ORIGINAL' })
+  const { next } = converge(device, config, EMPTY)
+  unlinkSync(join(device.home, '.claude/CLAUDE.md'))
+  converge(device, { ...config, wanted: null }, next, join(device.backups, '..', 't2'))
+  assert.equal(read(device.home, '.claude/CLAUDE.md'), 'ORIGINAL')
 })

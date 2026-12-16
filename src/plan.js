@@ -7,10 +7,16 @@ const STATE_VERSION = 1
 const INSTALLED_PLUGINS = '.local/share/agent-setup/current/plugins'
 const RULES_MODE = 0o644
 
-const emptyPart = () => ({ changes: [], left: [], warnings: [], state: { files: {}, links: {} } })
+// An unreadable path is not worth a warning here; the rules file beside it reports the same trouble.
+function lookOrAbsent(path) {
+  try {
+    return look(path)
+  } catch {
+    return { kind: 'absent' }
+  }
+}
 
-const defaultBackups = (home) =>
-  join(home, '.local/state/agent-setup/backups', new Date().toISOString().replace(/[:.]/g, '-'))
+const emptyPart = () => ({ changes: [], left: [], warnings: [], state: { files: {}, links: {} }, dropped: new Set() })
 
 function skillNames(root, name, plugin) {
   const folder = join(root, 'plugins', name)
@@ -28,10 +34,12 @@ function skillNames(root, name, plugin) {
 function collectWanted({ wanted, root, home }, part) {
   const files = new Map()
   const links = new Map()
-  if (!wanted) return { files, links }
+  const missingPlugins = new Set()
+  if (!wanted) return { files, links, missingPlugins }
   for (const [id, app] of Object.entries(APPS)) {
     files.set(join(home, app.rules), { data: wanted.rules, mode: RULES_MODE, why: `rules for ${app.name}` })
-    const override = app.rulesOverride && look(join(home, app.rulesOverride.path))
+    const overridePath = app.rulesOverride && join(home, app.rulesOverride.path)
+    const override = overridePath && !linkAbove(home, overridePath) && lookOrAbsent(overridePath)
     if (override && override.kind !== 'absent' && (app.rulesOverride.emptyHides || override.size > 0)) {
       part.warnings.push(`${join(home, app.rulesOverride.path)} hides the rules ${app.name} would read`)
     }
@@ -45,6 +53,7 @@ function collectWanted({ wanted, root, home }, part) {
     const { skills, missing } = skillNames(root, name, plugin)
     if (missing) {
       part.left.push({ path: missing, why: `plugin ${name} is not in the installed copy` })
+      missingPlugins.add(name)
       continue
     }
     const folders = new Set((plugin.agents ?? Object.keys(APPS)).map((id) => APPS[id].skills))
@@ -60,7 +69,7 @@ function collectWanted({ wanted, root, home }, part) {
       }
     }
   }
-  return { files, links }
+  return { files, links, missingPlugins }
 }
 
 function planFile(path, { data, mode, why }, here, owned, ctx, part) {
@@ -76,11 +85,12 @@ function planFile(path, { data, mode, why }, here, owned, ctx, part) {
   }
   const foreign = here.kind === 'file' && !owned
   const edited = here.kind === 'file' && owned && here.hash !== owned.wrote
+  const newBackup = backupPathFor(ctx.backups, ctx.home, path)
   part.changes.push({
-    do: 'write', path, why, asks: foreign || edited, backup: foreign || edited,
+    do: 'write', path, why, asks: foreign || edited, ...((foreign || edited) && { backup: newBackup }),
     seen: fingerprint(here), data, mode,
   })
-  const backup = foreign ? backupPathFor(ctx.backups, ctx.home, path) : owned?.backup
+  const backup = foreign ? newBackup : owned?.backup
   part.state.files[key] = { wrote: hash, ...(backup && { backup }) }
 }
 
@@ -101,57 +111,78 @@ function planLink(path, { target, why }, here, owned, ctx, part) {
   const foreign = ['file', 'dir'].includes(here.kind) && !owned
   const retargeted = here.kind === 'link' && here.target !== owned.target
   const replacesOurs = ['file', 'dir'].includes(here.kind) && owned
+  const newBackup = backupPathFor(ctx.backups, ctx.home, path)
   part.changes.push({
-    do: 'link', path, why, asks: foreign || retargeted || Boolean(replacesOurs), backup: foreign || Boolean(replacesOurs),
-    seen: fingerprint(here), target,
+    do: 'link', path, why, asks: foreign || retargeted || Boolean(replacesOurs),
+    ...((foreign || replacesOurs) && { backup: newBackup }), seen: fingerprint(here), target,
   })
-  const backup = foreign ? backupPathFor(ctx.backups, ctx.home, path) : owned?.backup
+  const backup = foreign ? newBackup : owned?.backup
   part.state.links[key] = { target, ...(backup && { backup }) }
 }
 
 function planRemoval(path, kind, entry, here, ctx, part) {
-  const key = relative(ctx.home, path)
-  const keep = () => (part.state[kind === 'file' ? 'files' : 'links'][key] = entry)
-  if (here.kind === 'absent') return
+  let restore = entry.backup
+  if (restore && !existsSync(restore)) {
+    part.warnings.push(`backup ${restore} is gone, so ${path} is not restored`)
+    restore = undefined
+  }
+  if (here.kind === 'absent') {
+    part.dropped.add(`${kind}:${relative(ctx.home, path)}`)
+    // Someone deleted our file or link; the owner's original is still worth giving back.
+    if (restore) {
+      part.changes.push({ do: 'remove', path, why: `${kind} left the default`, asks: true, seen: 'absent', restore })
+    }
+    return
+  }
   const ours = kind === 'file' ? here.kind === 'file' : here.kind === 'link' && here.target === entry.target
   if (!ours) {
     part.left.push({ path, why: `no longer the ${kind} agent-setup made` })
-    keep()
     return
   }
-  let restore = entry.backup
-  if (restore && !existsSync(restore)) {
-    part.warnings.push(`backup ${restore} is gone, so ${path} is removed, not restored`)
-    restore = undefined
-  }
+  const edited = kind === 'file' && here.hash !== entry.wrote
+  part.dropped.add(`${kind}:${relative(ctx.home, path)}`)
   part.changes.push({
-    do: 'remove', path, why: `${kind === 'file' ? 'file' : 'link'} left the default`, asks: true,
-    backup: kind === 'file' && here.hash !== entry.wrote, seen: fingerprint(here), ...(restore && { restore }),
+    do: 'remove', path, why: `${kind} left the default`, asks: true,
+    ...(edited && { backup: backupPathFor(ctx.backups, ctx.home, path) }),
+    seen: fingerprint(here), ...(restore && { restore }),
   })
 }
+
+const pluginOf = (target, home) => relative(join(home, INSTALLED_PLUGINS), target).split('/')[0]
 
 function planPlacement(ctx) {
   const part = emptyPart()
   const { home, state } = ctx
-  const { files, links } = collectWanted(ctx, part)
-  const blocked = (path) => {
-    const why = linkAbove(home, path)
-    if (why) part.left.push({ path, why })
-    return Boolean(why)
+  const { files, links, missingPlugins } = collectWanted(ctx, part)
+  // A path that cannot be planned goes to left; its state entry is carried on below.
+  const guarded = (path, plan) => {
+    try {
+      const why = linkAbove(home, path)
+      if (why) part.left.push({ path, why })
+      else plan()
+    } catch (error) {
+      part.left.push({ path, why: error.message })
+    }
   }
   for (const [path, file] of files) {
-    if (!blocked(path)) planFile(path, file, look(path), state.files[relative(home, path)], ctx, part)
+    guarded(path, () => planFile(path, file, look(path), state.files[relative(home, path)], ctx, part))
   }
   for (const [path, link] of links) {
-    if (!blocked(path)) planLink(path, link, look(path), state.links[relative(home, path)], ctx, part)
+    guarded(path, () => planLink(path, link, look(path), state.links[relative(home, path)], ctx, part))
   }
   for (const [key, entry] of Object.entries(state.files)) {
     const path = join(home, key)
-    if (!files.has(path) && !blocked(path)) planRemoval(path, 'file', entry, look(path), ctx, part)
+    if (!files.has(path)) guarded(path, () => planRemoval(path, 'file', entry, look(path), ctx, part))
   }
   for (const [key, entry] of Object.entries(state.links)) {
     const path = join(home, key)
-    if (!links.has(path) && !blocked(path)) planRemoval(path, 'link', entry, look(path), ctx, part)
+    if (links.has(path) || missingPlugins.has(pluginOf(entry.target, home))) continue
+    guarded(path, () => planRemoval(path, 'link', entry, look(path), ctx, part))
+  }
+  for (const [kind, table] of [['file', 'files'], ['link', 'links']]) {
+    for (const [key, entry] of Object.entries(state[table])) {
+      if (!(key in part.state[table]) && !part.dropped.has(`${kind}:${key}`)) part.state[table][key] = entry
+    }
   }
   return part
 }
@@ -172,7 +203,8 @@ function combine(state, parts) {
   return result
 }
 
-export function plan({ wanted, root, home, state, backups = defaultBackups(home) }) {
+export function plan({ wanted, root, home, state, backups }) {
+  if (!backups) throw new Error('plan needs the backups folder that apply will use')
   const known = structuredClone({
     files: state?.files ?? {}, links: state?.links ?? {}, settings: state?.settings ?? {}, mcp: state?.mcp ?? {},
   })

@@ -85,7 +85,13 @@ export function replaceLink(path, target) {
   }
 }
 
+// A backup never goes onto something that is there: it may hold the owner's only copy.
+function requireFree(to) {
+  if (lstatOrNull(to)) throw new Error(`backup ${to} already exists`)
+}
+
 export function moveAside(from, to) {
+  requireFree(to)
   mkdirSync(dirname(to), { recursive: true })
   try {
     renameSync(from, to)
@@ -97,6 +103,7 @@ export function moveAside(from, to) {
 }
 
 export function copyAside(from, to) {
+  requireFree(to)
   mkdirSync(dirname(to), { recursive: true })
   cpSync(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true })
 }
