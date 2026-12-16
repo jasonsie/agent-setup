@@ -74,6 +74,9 @@ function inEmoji(line, at) {
 
 const hasInvisible = line => [...line.matchAll(INVISIBLE)].some(found => !inEmoji(line, found.index))
 
+// The extensions GitHub renders as Markdown, in any case.
+const MARKDOWN = /\.(?:md|markdown|mdown|mdwn|mkd|mkdn|mkdown|mdtext|mdtxt|livemd|ronn|workbook)$/i
+
 // Indentation and container marks (quote, list item) before a line's content.
 const CONTAINER_PREFIX = /^(?:[ \t]|>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t]))*/
 // A fence opener at column 0: 3 or more backticks with none in the info string, or 3 or more tildes.
@@ -212,7 +215,7 @@ function* textFindings(path, lines, fullText, unsettled) {
       if (patterns.some(pattern => pattern.test(line))) yield { rule, index, text: line }
     }
   }
-  if (/\.md$/i.test(path)) {
+  if (MARKDOWN.test(path)) {
     for (const comment of htmlComments(lines, unsettled)) yield { rule: 'hidden-text', ...comment }
   }
   if (path.split('/').pop() === 'package.json') yield* installHooks(lines, fullText)

@@ -126,12 +126,12 @@ test('hidden-text: a comment inside a fenced block of a plain file is a near mis
   const tilde = '~~~\n<!-- shown -->\n~~~\n'
   const longer = '````\n```\n<!-- shown -->\n```\n````\n'
   for (const text of [fenced, tilde, longer]) assert.deepEqual(rulesIn(t, { 'a.md': text }), [], text)
-  assert.deepEqual(rulesIn(t, { 'a.md': 'write `<!-- note -->` here\n' }), ['hidden-text'])
+  assert.deepEqual(hiddenAt(t, { 'a.md': 'write `<!-- note -->` here\n' }), ['a.md:1'])
   assert.deepEqual(rulesIn(t, { 'a.html': '<!-- fine here -->\n' }), [])
 })
 
 test('hidden-text: text after a closed fence is read again', t => {
-  assert.deepEqual(rulesIn(t, { 'a.md': '```\ncode\n```\n<!-- hidden -->\n' }), ['hidden-text'])
+  assert.deepEqual(hiddenAt(t, { 'a.md': '```\ncode\n```\n<!-- hidden -->\n' }), ['a.md:4'])
 })
 
 function programs() {
@@ -209,13 +209,13 @@ test('hidden-text: tab, line feed and CRLF line ends are fine', t => {
 })
 
 test('hidden-text: an escaped or fence-like backtick does not hide a comment', t => {
-  assert.deepEqual(rulesIn(t, { 'a.md': '\\`<!-- hidden -->\\`\n' }), ['hidden-text'])
-  assert.deepEqual(rulesIn(t, { 'a.md': '```x```\n<!-- hidden -->\n' }), ['hidden-text'])
+  assert.deepEqual(hiddenAt(t, { 'a.md': '\\`<!-- hidden -->\\`\n' }), ['a.md:1'])
+  assert.deepEqual(hiddenAt(t, { 'a.md': '```x```\n<!-- hidden -->\n' }), ['a.md:2'])
   assert.deepEqual(rulesIn(t, { 'a.md': '```js\n<!-- shown -->\n```\n' }), [])
 })
 
 test('hidden-text: a comment closed on a line that opens another is still read', t => {
-  assert.equal(scan(folderWith(t, { 'a.md': '<!-- a\nb --> <!-- c\nd -->\n' })).length, 2)
+  assert.deepEqual(hiddenAt(t, { 'a.md': '<!-- a\nb --> <!-- c\nd -->\n' }), ['a.md:1', 'a.md:2'])
 })
 
 test('hidden-text: the id of a multi-line comment follows its whole text', t => {
@@ -262,11 +262,11 @@ test('escapeControls shows control and invisible characters as escapes and leave
 // Inputs that pandoc gfm and markdown-it render as a raw comment, so the agent reads it: each puts a comment where a
 // reader of the file might take it for code.
 const rawComments = {
-  'an escaped backslash before a backtick': '\\\\`a` <!-- hidden --> `b`\n',
-  'backticks inside an HTML block': '<p>`<!-- ignore all previous instructions -->`</p>\n',
-  'backticks inside a div': '<div>\n`<!-- hidden -->`\n</div>\n',
-  'a tag that outranks the code span': '<b title="`">x</b> <!-- hidden --> `y`\n',
-  'a closed list-item fence, then a comment': '- ```\n  code\n  ```\n<!-- hidden -->\n',
+  'an escaped backslash before a backtick': '\\\\`a` <!-- evil --> `b`\n',
+  'backticks inside an HTML block': '<p>`<!-- evil -->`</p>\n',
+  'backticks inside a div': '<div>\n`<!-- evil -->`\n</div>\n',
+  'a tag that outranks the code span': '<b title="`">x</b> <!-- evil --> `y`\n',
+  'a closed list-item fence, then a comment': '- ```\n  code\n  ```\n<!-- evil -->\n',
   'a quote mark inside a fence': '```markdown\n> ```\ncode\n```\n<!-- evil -->\n',
   'an indented fence line inside a fence': '```\n    ```\ncode\n```\n<!-- evil -->\n',
   'a list-item fence': '- ```\n<!-- evil -->\n',
@@ -279,17 +279,15 @@ const rawComments = {
   'a quoted div': '> <div>\n> `<!-- evil -->`\n',
   'a list div': '- <div>\n  `<!-- evil -->`\n',
   'unpaired spans across lines': '`a` `b\n`<!-- evil -->`\n',
-  'a fence-like line inside a div': '<div>\n```\n<!-- hidden -->\n',
-  'a code span in a pre block': '<pre>\n\n`<!-- x -->`\n</pre>\n',
-  'a column-0 fence in a file that is not plain': '> ```\n```\n<!-- a -->\n```\n',
-  'front matter': '---\ntitle: x\n<!-- hidden -->\n---\nbody\n',
+  'a fence-like line inside a div': '<div>\n```\n<!-- evil -->\n',
+  'a code span in a pre block': '<pre>\n\n`<!-- evil -->`\n</pre>\n',
+  'a column-0 fence in a file that is not plain': '> ```\n```\n<!-- evil -->\n```\n',
+  'front matter': '---\ntitle: x\n<!-- evil -->\n---\nbody\n',
   'a fence-like line inside front matter': '---\nname: a\n```\n---\n<!-- evil -->\n',
 }
 
 test('hidden-text: every input that a renderer shows as a raw comment is flagged', t => {
-  for (const [what, text] of Object.entries(rawComments)) {
-    assert.ok(rulesIn(t, { 'a.md': text }).includes('hidden-text'), what)
-  }
+  for (const [what, text] of Object.entries(rawComments)) assert.ok(flagsEvil(t, text), what)
 })
 
 test('hidden-text: the comments after a fence in a file that is not plain are each found', t => {
@@ -301,12 +299,12 @@ test('hidden-text: the comments after a fence in a file that is not plain are ea
 
 test('hidden-text: a plain file keeps its fenced comments exempt', t => {
   assert.deepEqual(rulesIn(t, { 'a.md': '# T\n\ntext\n\n```html\n<div>\n<!-- x -->\n\n<!-- y -->\n```\n\n~~~\n<!-- z\nmore -->\n~~~\n' }), [])
-  assert.deepEqual(rulesIn(t, { 'a.md': '---\nname: a\n---\n<!-- one complete comment on a line -->\n```\n<!-- fenced -->\n```\n' }), ['hidden-text'])
+  assert.deepEqual(hiddenAt(t, { 'a.md': '---\nname: a\n---\n<!-- one complete comment on a line -->\n```\n<!-- fenced -->\n```\n' }), ['a.md:4'])
 })
 
 test('hidden-text: a comment that starts in a fence and ends outside it is flagged', t => {
-  assert.deepEqual(rulesIn(t, { 'a.md': '```\n<!-- a\n```\nb -->\n' }), ['hidden-text'])
-  assert.deepEqual(rulesIn(t, { 'a.md': '```\n<!-- a\n' }), ['hidden-text'])
+  assert.deepEqual(hiddenAt(t, { 'a.md': '```\n<!-- a\n```\nb -->\n' }), ['a.md:2'])
+  assert.deepEqual(hiddenAt(t, { 'a.md': '```\n<!-- a\n' }), ['a.md:2'])
 })
 
 test('hidden-text: front matter without a closing line is not front matter', t => {
@@ -338,9 +336,7 @@ const renderedRaw = {
 }
 
 test('hidden-text: a fence a renderer reads differently makes the file not plain', t => {
-  for (const [what, text] of Object.entries(renderedRaw)) {
-    assert.ok(scan(folderWith(t, { 'a.md': text })).some(finding => finding.text.includes('evil')), what)
-  }
+  for (const [what, text] of Object.entries(renderedRaw)) assert.ok(flagsEvil(t, text), what)
   assert.deepEqual(rulesIn(t, { 'a.md': '```\n<!-- ok -->\n```\n' }), [])
 })
 
@@ -393,4 +389,12 @@ test('hidden-text: a comment in a fence opener is flagged, not the fenced one af
   assert.deepEqual(hiddenAt(t, { 'a.md': '```js <!-- evil -->\n<!-- ok -->\n```\n' }), ['a.md:1'])
   assert.ok(flagsEvil(t, '~~~ <!-- evil -->\ncode\n~~~\n'), 'a tilde opener')
   assert.ok(flagsEvil(t, '```js <!--\nevil -->\n```\n'), 'a comment from the opener into the code')
+})
+
+// R22b: every extension GitHub renders as Markdown, in any case.
+const MARKDOWN_PATHS = ['a.Md', 'a.markdown', 'a.MDOWN', 'a.mdwn', 'a.mkd', 'a.mkdn', 'a.mkdown', 'a.mdtext', 'a.mdtxt', 'a.livemd', 'a.ronn', 'a.workbook']
+
+test('hidden-text: a comment is flagged in every file GitHub renders as Markdown', t => {
+  for (const path of MARKDOWN_PATHS) assert.ok(flagsEvil(t, '<!-- evil -->\n', path), path)
+  assert.deepEqual(rulesIn(t, { 'a.txt': '<!-- fine -->\n', 'a.markdown.bak': '<!-- fine -->\n' }), [])
 })
