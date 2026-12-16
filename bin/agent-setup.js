@@ -92,7 +92,7 @@ async function setUp(words) {
       return 1
     }
     // An installed copy puts its own version back; only a copy with no build.json takes the newest.
-    return runDownloaded(words, undefined)
+    return runDownloaded(words, built && inside ? built.version : undefined)
   }
   if (command !== 'check') {
     const why = linkOnOurPaths(home)

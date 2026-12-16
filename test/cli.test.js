@@ -337,6 +337,39 @@ test('check downloads into a folder of its own and leaves nothing under ~/.npm',
   assert.deepEqual(snapshot(device.home), before)
 })
 
+// An npm that serves one bundle per release URL and logs each call, so a test can see which URL was asked for.
+function fakeNpm(device, served) {
+  const log = join(tempFolder('npm log'), 'calls')
+  const lines = Object.entries(served).map(([part, file]) => `  *${part}*) /bin/cp "${file}" ./agent-setup-served.tgz ;;`)
+  writeFileSync(join(dirname(log), 'npm'), `#!/bin/sh\necho "$2" >> "${log}"\ncase "$2" in\n${lines.join('\n')}\n  *) exit 1 ;;\nesac\n`)
+  chmodSync(join(dirname(log), 'npm'), 0o755)
+  device.path = [dirname(log), toolsOn(['node', 'tar']), join(device.home, '.local/bin')].join(':')
+  return log
+}
+
+test('a bare run on an installed copy with altered plugins puts back its own version, not the newest', async () => {
+  const { device, bundle } = await installed()
+  const newest = await makeBundle(makeSource({ rules: 'rules v2\n' }), '2.0.0')
+  const log = fakeNpm(device, { '/releases/download/v1.0.0/': bundle, '/releases/latest/': newest })
+  writeFileSync(join(share(device), 'current/plugins/house-style/SKILL.md'), 'altered on the device\n')
+  const result = agentSetup(device, [])
+  assert.equal(result.code, 0, result.both)
+  assert.match(readFileSync(log, 'utf8'), /releases\/download\/v1\.0\.0\//)
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /latest/)
+  assert.equal(claudeRules(device), 'rules v1\n')
+  assert.match(readFileSync(join(share(device), 'current/plugins/house-style/SKILL.md'), 'utf8'), /^---/)
+})
+
+test('check on an installed copy with altered plugins names them and downloads nothing', async () => {
+  const { device } = await installed()
+  const log = fakeNpm(device, {})
+  writeFileSync(join(share(device), 'current/plugins/house-style/SKILL.md'), 'altered on the device\n')
+  const result = agentSetup(device, ['check'])
+  assert.equal(result.code, 1)
+  assert.match(result.both, /house-style/)
+  assert.equal(existsSync(log), false)
+})
+
 test('a hand-made current link to .. loses nothing when the run switches it', async () => {
   const { device } = await installed()
   const old = current(device)
