@@ -421,3 +421,17 @@ test('type stdio and an empty env, as claude writes them, still count as ours', 
   assert.deepEqual(part.changes.map((c) => c.argv), [[claude, 'mcp', 'remove', '-s', 'user', 'context7']])
   assert.deepEqual(part.left, [])
 })
+
+test('a server with no args is added through claude as just its command', () => {
+  const { home, backups } = makeDevice()
+  const { claude, env } = fakeClaude()
+  const part = planFor(home, backups, { settings: {}, mcp: { solo: { command: 'solo-mcp' } } }, NONE, env)
+  assert.deepEqual(part.left, [])
+  assert.deepEqual(part.changes.filter((c) => c.do === 'run').map((c) => c.argv), [[claude, 'mcp', 'add', '-s', 'user', 'solo', '--', 'solo-mcp']])
+})
+
+test('a bug in the planner is not turned into a left file', () => {
+  const { home, backups } = makeDevice()
+  const bad = { settings: {}, mcp: { solo: { command: 'solo-mcp', args: 42 } } }
+  assert.throws(() => planFor(home, backups, bad, NONE, fakeClaude().env), TypeError)
+})

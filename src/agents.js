@@ -3,7 +3,7 @@ import { delimiter, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { APPS } from './apps.js'
 import { backupPathFor, fingerprint, linkAbove, look } from './files.js'
-import { editKeys, holds, readKeys } from './settings.js'
+import { editKeys, holds, readKeys, Unreadable } from './settings.js'
 
 const NEW_FILE_MODE = 0o600
 
@@ -48,7 +48,7 @@ function giveBack(key, live, mine, claimedWas) {
   return [hadIt ? { at: [key], value: claimedWas[key] } : { at: [key], remove: true }]
 }
 
-const serverArgv = (claude, name, { command, args }) => [claude, 'mcp', 'add', '-s', 'user', name, '--', command, ...args]
+const serverArgv = (claude, name, { command, args }) => [claude, 'mcp', 'add', '-s', 'user', name, '--', command, ...(args ?? [])]
 const removeArgv = (claude, name) => [claude, 'mcp', 'remove', '-s', 'user', name]
 
 // The two ways to change a server: a text edit in the agent's file, or a run of its own command.
@@ -219,6 +219,8 @@ function planFile(path, { format, sections, readOnly }, { home, backups }, part,
       })
     }
   } catch (error) {
+    // Only trouble with the file itself; a bug in the planner must not pose as one.
+    if (!(error instanceof Unreadable) && !error.code) throw error
     carryAll(error.message)
   }
 }
