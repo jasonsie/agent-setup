@@ -231,11 +231,40 @@ function isProgram(data) {
   return false
 }
 
+// An odd number of backslashes at the end: the shell drops the last one and the line end, joining the next line.
+function continues(line) {
+  let count = 0
+  for (let at = line.length - 1; at >= 0 && line[at] === '\\'; at--) count++
+  return count % 2 === 1
+}
+
+// Each run of lines the shell reads as one command: its first and last line, and the joined text.
+function* commands(lines) {
+  for (let index = 0; index < lines.length; index++) {
+    const start = index
+    let text = lines[index]
+    while (continues(lines[index]) && index + 1 < lines.length) text = text.slice(0, -1) + lines[++index]
+    yield { start, end: index, text }
+  }
+}
+
+const matches = (patterns, text) => patterns.some(pattern => pattern.test(text))
+
 function* textFindings(path, lines, fullText, unsettled) {
-  for (const [index, line] of lines.entries()) {
-    if (hasInvisible(line)) yield { rule: 'hidden-text', index, text: line }
+  for (const { start, end, text } of commands(lines)) {
+    for (let index = start; index <= end; index++) {
+      if (hasInvisible(lines[index])) yield { rule: 'hidden-text', index, text: lines[index] }
+    }
     for (const [rule, patterns] of LINE_RULES) {
-      if (patterns.some(pattern => pattern.test(line))) yield { rule, index, text: line }
+      if (matches(patterns, text)) {
+        yield { rule, index: start, text }
+      } else if (end > start) {
+        // A Markdown hard break also ends in a backslash, and joining can glue two words: a line that matches
+        // alone is still found.
+        for (let index = start; index <= end; index++) {
+          if (matches(patterns, lines[index])) yield { rule, index, text: lines[index] }
+        }
+      }
     }
   }
   if (MARKDOWN.test(path)) {
