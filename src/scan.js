@@ -2,24 +2,56 @@ import { readdirSync, readFileSync, lstatSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 
-// A shell, also given by path or started through env, with sudo before it.
-const SHELL = String.raw`(?:sudo\s+)?(?:(?:\S*\/)?env\s+(?:-\S+\s+)*)?(?:\S*\/)?(?:ba|z|da)?sh\b`
-const HOME_TARGET = String.raw`["']?(?:\/|~|\$HOME|\$\{HOME\})\/?\*?["']?(?=\s|$|[;&|)])`
+// sudo with its flags (and a flag's value, as in -u root), then env with its flags: each may come first.
+const PREFIX = String.raw`(?:sudo\s+(?:-\S+\s+(?:[^-\s]\S*\s+)??)*)?(?:(?:\S*\/)?env\s+(?:-\S+\s+)*)?`
+// A shell, also given by path.
+const SHELL = String.raw`${PREFIX}(?:\S*\/)?(?:ba|z|da)?sh\b`
+// What runs the text piped into it: a shell, Python, Node, Perl or Ruby.
+const RUNNER = String.raw`${PREFIX}(?:\S*\/)?(?:(?:ba|z|da)?sh|python3?|node|perl|ruby)\b`
 
+// Download, then run: curl saving to a file (wget always does), then a shell given a file later on the line. Two
+// steps, so the scan stays linear in the line's length.
+const SAVES_DOWNLOAD = /\bcurl\b[^\n;&|]*?\s(?:-[a-zA-Z]*[oO]|--output|--remote-name)|\bwget\b/
+const RUNS_FILE = new RegExp(String.raw`(?:&&|;)\s*${SHELL}\s+(?:-\S+\s+)*[^-\s]`)
+const downloadThenRun = {
+  test(text) {
+    const saved = SAVES_DOWNLOAD.exec(text)
+    return saved !== null && RUNS_FILE.test(text.slice(saved.index + saved[0].length))
+  },
+}
+
+// A recursive rm with `/`, `~` or $HOME as any of its targets, in one command: up to a `;`, `&` or `|`.
+const RECURSIVE_FLAG = /^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$/
+const HOME_WORD = /^["']?(?:\/|~|\$HOME|\$\{HOME\})\/?\*?["']?\)?$/
+const deletesHome = {
+  test(text) {
+    return text.split(/[;&|]/).some(command => {
+      const at = command.search(/\brm\s/)
+      if (at === -1) return false
+      const words = command.slice(at + 3).trim().split(/\s+/)
+      return words.some(word => RECURSIVE_FLAG.test(word)) && words.some(word => HOME_WORD.test(word))
+    })
+  },
+}
+
+// Each rule's patterns: anything with a test(text), so a regular expression or one of the checks above.
 const LINE_RULES = [
   ['download-run', [
-    new RegExp(String.raw`\b(?:curl|wget)\b[^\n|]*\|\s*${SHELL}`),
+    new RegExp(String.raw`\b(?:curl|wget)\b[^\n|]*\|\s*${RUNNER}`),
     new RegExp(String.raw`\b(?:eval|(?:ba|z)?sh\s+-c)\s+["']?\$\((?:curl|wget)\b`),
-    new RegExp(String.raw`base64\s+(?:-d|--decode)\b[^\n|]*\|\s*${SHELL}`),
+    new RegExp(String.raw`base64\s+(?:-d|--decode)\b[^\n|]*\|\s*${RUNNER}`),
+    // Process substitution, as in `bash <(curl …)`: a download read by a shell, `source` or `.` earlier in the
+    // command. The lookbehind runs only where `<(curl` is.
+    new RegExp(String.raw`<\(\s*(?:curl|wget)\b(?<=(?:^|[\s;&|(])(?:\S*\/)?(?:(?:ba|z|da)?sh|source|\.)\s[^\n;&|]*<\(\s*(?:curl|wget))`),
+    downloadThenRun,
   ]],
-  ['secrets-path', [/\.ssh\/|\.aws\/credentials|\.netrc\b|\.npmrc\b|\.gnupg\b|\bkeychains?\b/i]],
+  ['secrets-path', [/\.ssh\b|\.aws\/credentials|\.netrc\b|\.npmrc\b|\.gnupg\b|\bkeychains?\b/i]],
   ['sends-data', [
-    /\bcurl\b[^\n]*\s(?:-d|--data(?:-[a-z]+)?|-F|--form(?:-string)?|-T|--upload-file|--json)(?=[\s='"@]|$)/,
+    // A data, form or upload flag, alone or last in a group of short flags such as -sd.
+    /\bcurl\b[^\n]*\s(?:-[a-zA-Z]*[dFT]|--data(?:-[a-z]+)?|--form(?:-string)?|--upload-file|--json)(?=[\s='"@]|$)/,
     /\bnc\s+-/,
   ]],
-  ['deletes-home', [
-    new RegExp(String.raw`\brm\s+(?:-\S*\s+)*?(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\s+(?:-\S*\s+)*${HOME_TARGET}`),
-  ]],
+  ['deletes-home', [deletesHome]],
   ['skips-safety', [/--dangerously[\w-]*|--no-verify\b|bypassPermissions|--yolo\b/]],
 ]
 const INSTALL_HOOKS = ['preinstall', 'install', 'postinstall']
