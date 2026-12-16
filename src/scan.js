@@ -209,8 +209,7 @@ function layout(lines, unsettled) {
 // HTML comments: GitHub hides them, the agent reads them. Each is reported at the line that opens it, with the
 // lines it spans, through the one holding `-->`, as its text. Only a comment wholly inside one fenced block of a
 // plain file is let go; every other comment is flagged, inline code and a fence opener's info string included.
-function* htmlComments(lines, unsettled) {
-  const { fenceIds, plain } = layout(lines, unsettled)
+function* htmlComments(lines, { fenceIds, plain }) {
   const letGo = (start, end) => plain && fenceIds[start] !== undefined && fenceIds[start] === fenceIds[end]
   let openFrom = null
   for (const [index, line] of lines.entries()) {
@@ -237,6 +236,30 @@ function* htmlComments(lines, unsettled) {
     }
   }
   if (openFrom !== null) yield { index: openFrom, text: lines.slice(openFrom).join('\n') }
+}
+
+const DEFINITION_OPENER = /^\[(?:[^\]\\]|\\.)+\]:/
+// A definition's destination, on its line or the next, and whether a title starts after it.
+const DEFINITION = /^\[(?:[^\]\\]|\\.)+\]:\s*(<[^<>\n]*>|[^\s<]\S*)(\s+["'(])?/
+const isBlank = line => line.length === CONTAINER_PREFIX.exec(line)[0].length
+
+// Link reference definitions used as comments, as in `[//]: # (note)`: GitHub shows nothing of a definition, the
+// agent reads it. One is a comment when its destination is a fragment (`#…`), `<>` or words in angle brackets,
+// or when it has a title; a plain reference link is not. Each is reported at its line with the lines through the next blank line as its text, so
+// a title over several lines is in it. Only one in fenced code of a plain file is let go.
+function* commentDefinitions(lines, { fenceIds, plain }) {
+  for (let index = 0; index < lines.length; index++) {
+    if (plain && fenceIds[index] !== undefined) continue
+    const content = lines[index].slice(CONTAINER_PREFIX.exec(lines[index])[0].length)
+    if (!DEFINITION_OPENER.test(content)) continue
+    // Three lines hold a destination and a title's start, so the check stays linear in the file's length.
+    const found = DEFINITION.exec([content, ...lines.slice(index + 1, index + 3)].join('\n'))
+    if (!found || !(found[2] || /^(?:#|<>$|<.*\s)/.test(found[1]))) continue
+    let end = index
+    while (end + 1 < lines.length && !isBlank(lines[end + 1])) end++
+    yield { index, text: lines.slice(index, end + 1).join('\n') }
+    index = end
+  }
 }
 
 const ESCAPED = new RegExp(INVISIBLE_CLASS, 'gu')
@@ -301,7 +324,9 @@ function* textFindings(path, lines, fullText, unsettled) {
     }
   }
   if (MARKDOWN.test(path)) {
-    for (const comment of htmlComments(lines, unsettled)) yield { rule: 'hidden-text', ...comment }
+    const fences = layout(lines, unsettled)
+    for (const comment of htmlComments(lines, fences)) yield { rule: 'hidden-text', ...comment }
+    for (const definition of commentDefinitions(lines, fences)) yield { rule: 'hidden-text', ...definition }
   }
   if (path.split('/').pop() === 'package.json') yield* installHooks(lines, fullText)
 }
