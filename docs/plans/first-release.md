@@ -193,3 +193,231 @@ goes on.
 
 The Herdr lines I flagged earlier are layout settings, not secrets.
 
+# For the agents building it
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or
+> superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** One repo whose merged default config reaches every device with one command, online or offline.
+
+**Architecture:** `plan()` compares the default with the device and returns a list of changes. `apply()` makes them,
+or puts everything back. CI turns each merge into a bundle, and devices only ever run a bundle.
+
+**Tech stack:** Node 20+, ES modules, `node:test`, no npm dependencies. `smol-toml` 1.9.1 is committed unmodified.
+
+**Spec:** the sections above, with the picks as listed unless the owner changed them. Old code to read:
+`ai_dotfiles/lib/installer/` and its tests.
+
+**Who does what:** after Task 1, subagents on a cheaper model do Tasks 2, 3 and 5 in parallel. The main session reviews
+each one and does Tasks 4 and 6 to 10.
+
+**First:** delete `/tmp/x`, a list of 58 skill names that a read-only research subagent wrote by mistake.
+
+## Global constraints
+
+- macOS and Linux. Windows gets one line saying to use WSL, and nothing is written.
+- `check` writes nothing. A second run right after a first plans nothing.
+- Never write through a link. Touch only paths the default names. Never open the Claude desktop app's config.
+- Back up whatever is replaced or removed and was not ours, under `~/.local/state/agent-setup/backups/<time>/`.
+- When one thing cannot be done, name it and skip it, go on with the rest, and exit with code 1.
+- No secret, and no `/Users/<name>` or `/opt/homebrew` path, in any tracked file.
+- Commits stay under 300 lines, as `type(scope): outcome` with `Why:`, `Scope:` and `Verified:` trailers.
+
+## Review focus
+
+Ordered by what is likely to bite first. Each has its test in the task named.
+
+1. An agent saves its settings while the run waits for Enter: the run stops and nothing is lost (Task 3).
+2. A settings file holds comments or broken JSON: it is left byte for byte and named, and the rest is done (Task 4).
+3. `~/.claude/skills` is itself a link, say to a dotfiles repo: nothing is written through it (Task 3).
+4. The download is cut short: the device keeps the version it had (Task 7).
+5. A folder with a skill's name is already there: the run asks, backs it up, and `remove` brings it back (Task 3).
+
+## Facts checked on 2026-12-16
+
+- All four agents read linked skill folders. Claude Code and Codex say so in their docs, Pi 1.7.0 in its source, and
+  Antigravity passed an earlier test (`ai_dotfiles` commit `c7f2faf5`).
+- Today's 3 outside plugins bring 32 skills and no commands or personas. superpowers brings 15, agent-skills 26 and
+  patterns.dev 58; with your 3, that is 134. After the prefixes, no two share a name.
+- Claude Code runs superpowers 7.1.0, synced from your account. Your fork is at 7.0.2-sieener.2. Both have the same 15
+  skills.
+- agent-skills wires no hooks; its 10 commands and 5 agents are not carried. 5 of its skills mention its commands:
+  `accessibility-engineering`, `constraint-driven-development`, `doubt-driven-development`,
+  `planning-and-task-breakdown` and `spec-driven-development`.
+- The Matt fork ships 29 skills. 27 have the same name upstream; `spec-review` and `setup-agent-skills` are upstream's
+  `code-review` and `setup-matt-pocock-skills`, renamed.
+- `PatternsDev/skills` has no tags and no LICENSE file; each of its 58 skills says MIT in its header. They sit in
+  `javascript/` (29), `react/` (18) and `vue/` (11).
+- Scripts with the run bit, which must keep it: 14 in 5 superpowers skills (`brainstorming`, `executing-plans`,
+  `subagent-driven-development`, `systematic-debugging`, `writing-skills`), and 2 in agent-skills (`idea-refine`,
+  `accessibility-engineering`). patterns.dev has none.
+- The old names are cited:
+  - In the old repo: `ship-pr`, `open-pr` with `open_pr.py`, `approve`, herdr-title's `labels.json` and tests,
+    `which-skill` with `PHASE-BOUNDARIES.md`, `docs/how-it-works.md` and `AGENTS.md`.
+  - In zkfy: `skills/note-update/SKILL.md:244`.
+  - Here: `house-style` cites `to-spec`, and `tutor` cites `teach`. `rules.md` cites only `house-style`.
+- The three new suites add about 0.65 MB to the bundle, compressed.
+- `tutor` needs `house-style`. `house-style` and `onboard` need no other skill. `rules.md` names `house-style`.
+  tutor also uses zkfy's `query` skill and the daily-log plugin when they are installed, and works without them.
+- This Mac holds every value in the default above, and context7 is set up in all 4 agents. The switch changes neither.
+- Claude Code's settings reference: both `skip…Prompt` keys at `false` mean unset; `advisorModel` unset turns the
+  advisor off, so it stays listed. Antigravity's `enableTerminalSandbox` defaults to `false`.
+- All 4 agents can install a full plugin from a local folder (Claude marketplace from a folder, Codex
+  `source_type = "local"`, `pi install <folder>`, `agy plugin install <folder>`). That is the later route for zkfy,
+  web-clipper and daily-log.
+- None of the 990 files in today's 35 skills is a compiled program. 4 are scripts with the run bit set, which the text
+  rules read.
+- All 4 HTML comments in today's 35 `SKILL.md` files sit inside code blocks. Outside code, in any Markdown file, there
+  are 3: the headers of diagram-design's `blueprint`, `graphite` and `mono-print` presets.
+- Tag downloads: 0.3 MB (`sieener/skill`), 24.8 MB (`diagram-design`), 64.8 MB (`archify`).
+- `npm` before 11 can run a repo's `prepare` script while packing it. Only `plugin approve` and CI pack repos.
+- `onboard` runs `python3 facts.py` when an agent uses it. The tool itself needs only Node.
+
+## Files
+
+```text
+bin/agent-setup.js    reads the words typed
+src/config.js         loads and checks the default       src/apps.js      where each agent reads things
+src/files.js          safe read, write, link, checksum   src/settings.js  edits one settings file's text
+src/plan.js           default + device → changes         src/agents.js    the settings and MCP part of the plan
+src/apply.js          does the changes or undoes them    src/install.js   this tool's own copy on the device
+src/bundle.js         builds, downloads, verifies        src/scan.js      the security scan
+src/approve.js        plugin approve, plugin check       vendor/smol-toml/
+config/               config.json, dotfiles.json, rules.md
+dotfiles/             the dotfiles, one folder each
+plugins/              house-style/, tutor/, onboard/; outside plugins are fetched by approve and CI, git-ignored
+```
+
+### Task 1: Repo and default config
+
+**Files:** `package.json`, `.gitignore`, `.gitattributes`, `LICENSE`, `config/**`, `dotfiles/**`, `plugins/house-style/**`,
+`plugins/tutor/**`, `plugins/onboard/**`, `src/config.js`, `src/apps.js`, `test/repo.test.js`,
+`.github/workflows/ci.yml` (tests only for now)
+
+**Produces:**
+
+```js
+loadDefault(root)  // → { settings: {agentId: {key: value}}, mcp: {name: {command, args}}, rules: Buffer,
+                   //     dotfiles: {name: {to, files: [{path, data, mode}]}},
+                   //     plugins: {name: {needs: [name], agents: [agentId], source?, tag?, commit?,
+                   //                      accepted: {id: reason}}} }
+                   // agents defaults to all 4. Throws ConfigError, one line, for an unknown agent or field,
+                   // a source without a tag, a need that is not in the default, codex without pi (or pi without
+                   // codex) in agents, or dotfiles.json and dotfiles/ out of step
+APPS               // {id: {name, command, skills, rules, rulesOverride?, settings: {path, format},
+                   //       mcp: {path, format, key, viaCommand?}, folder?: {variable, path}}}, paths from home
+```
+
+- [ ] `git init`. Copy this plan to `docs/plans/first-release.md`, keeping only what gets built: drop "Since the last
+      draft", "Settings: what changes" and the picks. Mark `vendor/**` as `linguist-generated`.
+- [ ] Write `config/config.json` and `config/dotfiles.json` as shown above. Leave out `commit` and `accepted`: Task 6
+      adds them. Copy, unchanged:
+      - `rules.md` from `my-config` into `config/`
+      - `~/.config/ghostty/config` into `dotfiles/ghostty/`, and `~/.config/herdr/config.toml` into `dotfiles/herdr/`
+      - `house-style`, `tutor` and `onboard` from `ai_dotfiles/skills/` into `plugins/`, with `onboard` in its own commit
+- [ ] `APPS`: the four agents, with paths taken from `ai_dotfiles/lib/installer/apps/*.json`. `viaCommand` is true for
+      Claude Code only, since a running Claude Code rewrites `~/.claude.json` itself.
+- [ ] Write the tests and see them fail. Write `loadDefault` and see them pass:
+
+| Test | Expect |
+|---|---|
+| the real default loads | 4 agents; Codex sets `approval_policy: on-request` and `sandbox_mode: workspace-write`; Claude Code's `model` is `opus`; `context7` runs `npx -y @upstash/context7-mcp`; superpowers' `agents` has no `claude-code` |
+| an unknown agent or field | `ConfigError` naming it |
+| `tutor` on, `house-style` taken out | `ConfigError`: tutor needs house-style |
+| `agents: ["codex"]` | `ConfigError`: Codex and Pi share a skills folder |
+| a folder in `dotfiles/` with no line in `dotfiles.json`, a line with no folder, or a target outside `~` | `ConfigError` naming it |
+| each skill that `rules.md` names, as in "the `house-style` skill" | is a skill in the default |
+| each of your plugins | its `SKILL.md` has a `name` equal to its folder |
+| every tracked file outside `vendor/` | no `/Users/<name>`, `/opt/homebrew`, `sk-ant-`, `ghp_`, `github_pat_`, `AKIA`, `xox?-` or private key block |
+
+- [ ] In a second commit, edit the two lines of `plugins/house-style/SKILL.md` that name `ai-dotfiles`. The global
+      layer is now `plugins/house-style/` in the agent-setup repo. A captured style reaches the devices after the
+      merge and `agent-setup update`, not the moment it is written.
+
+### Task 2: Edit settings text, key by key
+
+**Files:** `src/settings.js`, `vendor/smol-toml/` (its ES module files, `LICENSE`, `package.json`), `test/settings.test.js`
+
+**Produces:**
+
+```js
+readKeys(text, format)         // → object; throws Unreadable with a one-line reason
+editKeys(text, format, edits)  // edits: [{at: ['mcp_servers', 'context7'], value}] or [{at, remove: true}] → new text
+holds(live, wanted)            // live has every field of wanted with an equal value; extra fields are fine
+```
+
+Port `toml_section`, `upsert_toml` and `without_table` from `settings_file.py`, and `holds` from `settings.py`. After a
+TOML edit, parse the result. It must equal the parsed original with the same edits, or `editKeys` throws.
+
+- [ ] Write the tests and see them fail. Implement and see them pass:
+
+| Test | Expect |
+|---|---|
+| set `sandbox_mode` where `[tui]` follows | the line lands before `[tui]`; every other line and comment is unchanged |
+| set, then remove, the table `mcp_servers.context7` | the text is the original again |
+| `model = "x"` inside a `"""` string, then set `model` | the string is untouched, or it throws; never changed |
+| replace a TOML value that spans lines | throws `Unreadable` naming the key |
+| set a nested JSON key | other keys and their order stay; 2-space indent |
+| JSON with `//` comments, or not an object | throws `Unreadable` |
+| `holds({type:'stdio',command:'npx'}, {command:'npx'})`, `holds(1, true)` | true, false |
+
+### Task 3: Place files and skills, or put everything back
+
+**Files:** `src/files.js`, `src/plan.js`, `src/apply.js`, `test/helpers.js`, `test/place.test.js`
+
+**Produces:**
+
+```js
+plan({ wanted, root, home, state, env })   // → { changes, left: [{path, why}], warnings, next }; wanted null = remove all
+apply(changes, { home, backups, run })     // throws after undoing everything it did
+// change: { do: 'write'|'link'|'remove'|'run', path, why, asks, seen, data?, mode?, target?, restore?, argv?, undo? }
+// state, ~/.local/state/agent-setup/state.json, mode 0600:
+//   { version, files: {path: {wrote, backup?}}, links: {path: {target, backup?}}, settings: {}, mcp: {} }
+treeChecksum(folder)                       // 'sha256-tree:…' of paths, contents and run bits
+```
+
+`rules.md` goes to each agent's rules file. Each file in `dotfiles/<name>/` goes into the folder `dotfiles.json` names
+for it. Each skill becomes a link to its folder in the installed copy, in the skills folder of each agent the plugin
+names. For a plugin with `SKILL.md` at its root, the link points to `current/plugins/<plugin>`. Otherwise it points to
+`current/plugins/<plugin>/<skill>`. `seen` is what the plan found at the path, and `apply` checks it again just before
+writing. `treeChecksum` skips `.DS_Store` and `__pycache__`, which running a skill can create.
+
+- [ ] Write the tests over a temporary home whose name holds a space, and see them fail. Implement and see them pass:
+
+| Test | Expect |
+|---|---|
+| empty home | 4 rules files, the dotfiles, links in 3 skill folders; nothing asks |
+| a plugin limited to Codex, Pi and Antigravity | its links are in `~/.agents/skills` and `~/.gemini/config/skills`, none in `~/.claude/skills` |
+| plan again after apply | `changes` is `[]` |
+| a rules file we did not write | asks; the backup holds the old bytes |
+| the same bytes already there | no change, and not in `state`, so `remove` leaves it |
+| our file edited on the device | asks; the backup holds the edit |
+| a skill or dotfile leaves the default | gone, or the earlier file is back from its backup |
+| a folder where a skill link goes | asks; the folder moves to the backup; `wanted: null` brings it back |
+| `~/.claude/skills` is a link | in `left`; its target is unchanged; the other agents are done |
+| a file changes between plan and apply | throws `changed since the plan`; everything as before |
+| the third write fails | the first two are undone; `state` is unchanged |
+
+### Task 4: Settings and MCP servers
+
+**Files:** `src/agents.js`, `src/plan.js`, `test/agents.test.js`. **Uses:** Tasks 1, 2 and 3.
+
+**Produces:** `planAgents({ wanted, home, state, env })`, which returns the same shape as `plan`, its caller.
+
+Every key in `settings` is set on every run, so a change made on a device is put back. A key not listed stays as the
+device has it. Each file is written once, with its settings and servers together, and a new file gets mode 0600. These
+changes never ask; the file is backed up first.
+
+- [ ] Write the tests with a fake `claude` on PATH, and see them fail. Implement and see them pass:
+
+| Test | Expect |
+|---|---|
+| Codex has `approval_policy = "never"`, another `model`, and a `[tui]` table | both keys take the default's values; `[tui]` stays |
+| no agent installed | all 4 settings files and all 4 server entries are written |
+| `claude` is on PATH | it gets `mcp add -s user context7 -- npx -y @upstash/context7-mcp`; we do not write `~/.claude.json` |
+| a `context7` with other arguments, not ours | left as it is, with a warning; exit code stays 0 |
+| a key or server leaves the default | the device's earlier value is back; one changed since is left |
+| a settings file with comments | unchanged byte for byte, in `left`; the other 3 agents are done |
+| `CODEX_HOME` points elsewhere, or `AGENTS.override.md` has content | a warning naming it |
+
+### Task 5: Security scan and plugin approval
