@@ -164,3 +164,17 @@ test('an unreadable folder goes to left instead of throwing', () => {
     chmodSync(join(device.home, '.codex'), 0o755)
   }
 })
+
+test('an unreadable ~/.pi (two levels above a rules file) goes to left; other agents are planned', () => {
+  const config = makeDefault()
+  const device = makeDevice()
+  mkdirSync(join(device.home, '.pi'))
+  chmodSync(join(device.home, '.pi'), 0o000)
+  try {
+    const result = plan({ ...config, home: device.home, state: EMPTY, backups: device.backups })
+    assert.ok(result.left.some((l) => l.path === join(device.home, '.pi/agent/AGENTS.md')))
+    assert.ok(result.changes.some((c) => c.path === join(device.home, '.claude/CLAUDE.md')))
+  } finally {
+    chmodSync(join(device.home, '.pi'), 0o755)
+  }
+})

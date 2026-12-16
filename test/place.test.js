@@ -194,3 +194,11 @@ test('remove gives back the original after the device edited then deleted our fi
   converge(device, { ...config, wanted: null }, next, join(device.backups, '..', 't2'))
   assert.equal(read(device.home, '.claude/CLAUDE.md'), 'ORIGINAL')
 })
+
+test('a run change that carries a path and no seen is run without a fingerprint check', () => {
+  const device = makeDevice()
+  const calls = []
+  const change = { do: 'run', path: join(device.home, '.claude.json'), why: 'add server', asks: false, argv: ['claude', 'mcp', 'add'] }
+  apply([change], { home: device.home, run: (argv) => calls.push(argv) })
+  assert.deepEqual(calls, [['claude', 'mcp', 'add']])
+})

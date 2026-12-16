@@ -79,7 +79,7 @@ const actions = {
   },
 
   run(change, context) {
-    verify(change, context.home)
+    // No fingerprint check: the file a command edits (such as ~/.claude.json) is rewritten by its agent at any time.
     context.run(change.argv)
     if (change.undo) context.undoStack.push(() => context.run(change.undo))
   },

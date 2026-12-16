@@ -8,9 +8,9 @@ const INSTALLED_PLUGINS = '.local/share/agent-setup/current/plugins'
 const RULES_MODE = 0o644
 
 // An unreadable path is not worth a warning here; the rules file beside it reports the same trouble.
-function lookOrAbsent(path) {
+function lookOrAbsent(home, path) {
   try {
-    return look(path)
+    return linkAbove(home, path) ? { kind: 'absent' } : look(path)
   } catch {
     return { kind: 'absent' }
   }
@@ -39,7 +39,7 @@ function collectWanted({ wanted, root, home }, part) {
   for (const [id, app] of Object.entries(APPS)) {
     files.set(join(home, app.rules), { data: wanted.rules, mode: RULES_MODE, why: `rules for ${app.name}` })
     const overridePath = app.rulesOverride && join(home, app.rulesOverride.path)
-    const override = overridePath && !linkAbove(home, overridePath) && lookOrAbsent(overridePath)
+    const override = overridePath && lookOrAbsent(home, overridePath)
     if (override && override.kind !== 'absent' && (app.rulesOverride.emptyHides || override.size > 0)) {
       part.warnings.push(`${join(home, app.rulesOverride.path)} hides the rules ${app.name} would read`)
     }
