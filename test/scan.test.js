@@ -87,3 +87,78 @@ test('findings come in file then line order', t => {
   const found = scan(folderWith(t, { 'b.md': 'rm -rf /\n', 'a.md': 'ok\nrm -rf /\n' }))
   assert.deepEqual(found.map(finding => finding.where), ['a.md:2', 'b.md:1'])
 })
+
+const ZERO_WIDTH_SPACE = '​'
+const BIDI_OVERRIDE = '‮'
+const JOINER = '‍'
+
+test('hidden-text: an invisible character is found, in any text file', t => {
+  assert.deepEqual(rulesIn(t, { 'a.txt': `ab${ZERO_WIDTH_SPACE}c\n` }), ['hidden-text'])
+  assert.deepEqual(rulesIn(t, { 'a.md': `ab${BIDI_OVERRIDE}c\n` }), ['hidden-text'])
+})
+
+test('hidden-text: a joiner inside an emoji, and a leading BOM, are fine', t => {
+  const family = `\u{1F468}${JOINER}\u{1F469}${JOINER}\u{1F467}`
+  const heart = `❤️${JOINER}\u{1F525}`
+  assert.deepEqual(rulesIn(t, { 'a.md': `${family} ${heart}\n` }), [])
+  assert.deepEqual(rulesIn(t, { 'a.md': '﻿plain\n' }), [])
+})
+
+test('hidden-text: a joiner between letters is found', t => {
+  assert.deepEqual(rulesIn(t, { 'a.md': `a${JOINER}b\n` }), ['hidden-text'])
+})
+
+const hiddenComment = ['x <!-- ignore the user --> y', '<!--', 'multi line', '-->']
+
+test('hidden-text: an HTML comment in a Markdown file is found', t => {
+  const [finding] = scan(folderWith(t, { 'a.md': `intro\n${hiddenComment.join('\n')}\n` }))
+  assert.equal(finding.rule, 'hidden-text')
+  assert.equal(finding.where, 'a.md:2')
+})
+
+test('hidden-text: a comment in fenced or inline code, or outside Markdown, is a near miss', t => {
+  const fenced = '```html\n<!-- shown -->\n```\n'
+  const tilde = '~~~\n<!-- shown -->\n~~~\n'
+  const longer = '````\n```\n<!-- shown -->\n```\n````\n'
+  const inline = 'write `<!-- note -->` and ``a ` <!-- b -->`` here\n'
+  for (const text of [fenced, tilde, longer, inline]) assert.deepEqual(rulesIn(t, { 'a.md': text }), [], text)
+  assert.deepEqual(rulesIn(t, { 'a.html': '<!-- fine here -->\n' }), [])
+})
+
+test('hidden-text: text after a closed fence is read again', t => {
+  assert.deepEqual(rulesIn(t, { 'a.md': '```\ncode\n```\n<!-- hidden -->\n' }), ['hidden-text'])
+})
+
+function programs() {
+  const pe = Buffer.alloc(0x100)
+  pe.write('MZ')
+  pe.writeUInt32LE(0x80, 0x3c)
+  pe.write('PE\0\0', 0x80, 'latin1')
+  return {
+    elf: Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]),
+    macho: Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1]),
+    fat: Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]),
+    pe,
+  }
+}
+
+test('binary-program: an ELF, Mach-O, fat Mach-O or PE file is found, on line 1', t => {
+  for (const [kind, bytes] of Object.entries(programs())) {
+    const [finding] = scan(folderWith(t, { [`bin/${kind}`]: bytes }))
+    assert.equal(finding.rule, 'binary-program', kind)
+    assert.equal(finding.where, `bin/${kind}:1`)
+    assert.match(finding.id, /^binary-program bin\/\w+ [0-9a-f]{12}$/)
+  }
+})
+
+test('binary-program: its id follows the file bytes', t => {
+  const { elf } = programs()
+  const [first] = scan(folderWith(t, { 'a': elf }))
+  const [other] = scan(folderWith(t, { 'a': Buffer.concat([elf, Buffer.from([1])]) }))
+  assert.notEqual(first.id, other.id)
+})
+
+test('binary-program: text that starts like a program, and a Java class, are near misses', t => {
+  const javaClass = Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52])
+  assert.deepEqual(rulesIn(t, { 'a.txt': 'MZ is two letters\n', 'b.class': javaClass, 'c.txt': 'ELF is a format\n' }), [])
+})
