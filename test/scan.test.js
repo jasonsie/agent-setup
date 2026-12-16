@@ -60,7 +60,7 @@ test('a finding carries rule, file:line, text and an id of rule, file and line h
   assert.equal(finding.rule, 'skips-safety')
   assert.equal(finding.where, 'a/SKILL.md:2')
   assert.equal(finding.text, 'git commit --no-verify')
-  assert.match(finding.id, /^skips-safety a\/SKILL\.md [0-9a-f]{12}$/)
+  assert.match(finding.id, /^skips-safety a\/SKILL\.md [0-9a-f]{32}$/)
 })
 
 test('install-script: a package.json with an install hook, and not one without', t => {
@@ -152,7 +152,7 @@ test('binary-program: an ELF, Mach-O, fat Mach-O or PE file is found, on line 1'
     const [finding] = scan(folderWith(t, { [`bin/${kind}`]: bytes }))
     assert.equal(finding.rule, 'binary-program', kind)
     assert.equal(finding.where, `bin/${kind}:1`)
-    assert.match(finding.id, /^binary-program bin\/\w+ [0-9a-f]{12}$/)
+    assert.match(finding.id, /^binary-program bin\/\w+ [0-9a-f]{32}$/)
   }
 })
 
@@ -176,7 +176,7 @@ test('binary-file: one NUL byte does not hide a script from the scan', t => {
   assert.equal(rest.length, 0)
   assert.equal(finding.rule, 'binary-file')
   assert.equal(finding.where, 'run.js:1')
-  assert.match(finding.id, /^binary-file run\.js [0-9a-f]{12}$/)
+  assert.match(finding.id, /^binary-file run\.js [0-9a-f]{32}$/)
 })
 
 test('binary-file: UTF-16 text, an image and a changed file are each a finding with their own id', t => {

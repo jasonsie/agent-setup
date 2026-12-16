@@ -240,7 +240,7 @@ test('approve records the commit and a blank reason for each new finding, and pr
   assert.ok(FINDING(Object.keys(entry.accepted)[0]))
   assert.equal(result.commit, COMMIT)
   const shown = network.printed.join('\n')
-  assert.match(shown, /skips-safety a\/SKILL\.md [0-9a-f]{12}\n {4}a\/SKILL\.md:5/)
+  assert.match(shown, /skips-safety a\/SKILL\.md [0-9a-f]{32}\n {4}a\/SKILL\.md:5/)
   assert.match(shown, /\+git commit --no-verify/)
   assert.match(shown, new RegExp(`https://github.com/o/r/commit/${COMMIT}`))
   loadDefault(root)
@@ -256,7 +256,7 @@ test('approve changes only that plugin entry in config.json', async t => {
 })
 
 test('approve at a new commit keeps reasons still needed, drops the gone, and shows the changes and compare link', async t => {
-  const config = CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${COMMIT}", "accepted": {"skips-safety a/SKILL.md ${'0'.repeat(12)}": "gone"}}`)
+  const config = CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${COMMIT}", "accepted": {"skips-safety a/SKILL.md ${'0'.repeat(32)}": "gone"}}`)
   const root = rootWith(t, config)
   const network = networkOf(t, {
     [`github:o/r@${COMMIT}`]: { 'skills/a/SKILL.md': `${SKILL('a')}old line\n` },
@@ -323,7 +323,7 @@ test('approve names a plugin that is not in the default', async t => {
 
 // ---- checkAll
 
-const IDS = { r: `skips-safety a/SKILL.md ${createHash('sha256').update(RISKY).digest('hex').slice(0, 12)}` }
+const IDS = { r: `skips-safety a/SKILL.md ${createHash('sha256').update(RISKY).digest('hex').slice(0, 32)}` }
 
 function approvedConfig(accepted, commit = COMMIT) {
   return CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${commit}", "accepted": ${JSON.stringify(accepted)}}`)
@@ -372,9 +372,9 @@ test('checkAll fails on a finding with no reason, blank or spaces', async t => {
 })
 
 test('checkAll fails on an accepted finding that no longer exists', async t => {
-  const problems = await checking(t, approvedConfig({ [IDS.r]: 'why', 'skips-safety a/SKILL.md 000000000000': 'old' }))
+  const problems = await checking(t, approvedConfig({ [IDS.r]: 'why', 'skips-safety a/SKILL.md 00000000000000000000000000000000': 'old' }))
   assert.equal(problems.length, 1)
-  assert.match(problems[0].why, /no longer exists.*000000000000/)
+  assert.match(problems[0].why, /no longer exists.*00000000000000000000000000000000/)
 })
 
 test('checkAll scans your own plugins too', async t => {

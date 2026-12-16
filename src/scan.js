@@ -30,7 +30,8 @@ const INVISIBLE = /[\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u
 const JOINER = '\u200d'
 const VARIATION_SELECTOR = '\ufe0f'
 
-const hashOf = data => createHash('sha256').update(data).digest('hex').slice(0, 12)
+// 128 bits: the ids are public, and text whose hash matches an accepted id would pass `plugin check`.
+const hashOf = data => createHash('sha256').update(data).digest('hex').slice(0, 32)
 
 function filesIn(folder, prefix = '') {
   const found = []
