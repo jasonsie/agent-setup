@@ -123,14 +123,16 @@ The path of an outside plugin, from your edit to a device:
    ├─ keeps only the skill folders and licences; refuses a link, or a skill name already taken
    ├─ scans every file kept, with the 8 rules in Task 5
    ├─ prints the findings, the text changes since the last approval, and GitHub's compare link
-   └─ writes the commit and the findings into config.json
+   └─ writes the commit, the checksum of the files kept, and the findings into config.json
 3. You read them, and type a reason for each finding, or drop the plugin.
 4. PR → CI runs plugin check
    ├─ the tag must still point to the commit
    ├─ downloads at the commit, and scans every plugin again, yours too
+   ├─ an outside plugin's files must still have the checksum that approve wrote
    └─ a finding with no reason, or a reason whose finding is gone, fails it: the PR cannot merge
 5. Merge → CI builds the bundle
-   └─ downloads at the commit, and records each plugin's checksum in the bundle
+   ├─ downloads at the commit; files without the checksum that approve wrote stop the build
+   └─ records each plugin's checksum in the bundle
 6. Device: first run or update
    └─ each plugin's files must match those checksums, or nothing is written
 ```
@@ -449,14 +451,15 @@ For an outside plugin, `approve` first finds the commit the tag points to, with 
 GitHub's archive of that commit and unpacks it with `tar`, which runs nothing. It keeps only the skill folders (found as
 `skill_folders` in `adapt.py` finds them) and the licence files, with their run bits. It refuses a link, or a skill
 name already taken. It prints the findings, the text changes since the approved commit, and GitHub's compare link.
-Then it writes `commit` and `accepted` into the plugin's entry in `config.json`, and changes no other line. A finding
-still there keeps its reason; a new one gets an empty reason. For one of your plugins it writes only `accepted`, and
-only for a finding.
+Then it writes `commit`, `checksum` (that of the files it kept) and `accepted` into the plugin's entry in `config.json`,
+and changes no other line. A finding still there keeps its reason; a new one gets an empty reason. For one of your
+plugins it writes only `accepted`, and only for a finding.
 
 `checkAll` runs in CI on every PR. It fetches each outside plugin at its commit and scans every plugin. It fails on any
 of these:
 - a tag that no longer points to its commit
 - an outside plugin with no commit
+- an outside plugin with no checksum, or whose files at its commit have another one
 - a finding with no reason
 - an accepted finding that no longer exists
 
