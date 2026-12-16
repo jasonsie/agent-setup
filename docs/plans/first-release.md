@@ -421,3 +421,216 @@ changes never ask; the file is backed up first.
 | `CODEX_HOME` points elsewhere, or `AGENTS.override.md` has content | a warning naming it |
 
 ### Task 5: Security scan and plugin approval
+
+**Files:** `src/scan.js`, `src/approve.js`, `test/scan.test.js`, `test/approve.test.js`
+
+**Produces:**
+
+```js
+scan(folder)                 // → [{id, rule, where: 'file:line', text}]; id = rule + file + hash of the line
+approve({ root, name })      // writes commit and accepted into the plugin's entry in config.json
+checkAll({ root })           // → [{plugin, why}]; empty when every plugin passes
+```
+
+| Rule | Finds |
+|---|---|
+| `hidden-text` | invisible characters (except the joiner inside an emoji), and an HTML comment in a Markdown file, outside fenced and inline code |
+| `install-script` | a `package.json` with `preinstall`, `install` or `postinstall` |
+| `download-run` | a download, or decoded text, run by a shell |
+| `secrets-path` | `.ssh/`, `.aws/credentials`, `.netrc`, `.npmrc`, `.gnupg`, the keychain |
+| `sends-data` | `curl` with data or a file to upload, `nc -` |
+| `deletes-home` | `rm -r` on `/`, `~` or `$HOME` |
+| `skips-safety` | `--dangerously…`, `--no-verify`, `bypassPermissions`, `--yolo` |
+| `binary-program` | a compiled program: an ELF, Mach-O or PE file |
+
+Port `INVISIBLE`, `in_emoji` and `PATTERNS` from `security.py` for `hidden-text` and `download-run`.
+
+`approve` refuses npm before 11. For an outside plugin, it first finds the commit the tag points to, with
+`git ls-remote`. Then it runs `npm pack <source>#<commit> --ignore-scripts`. It keeps only the skill folders (found as
+`skill_folders` in `adapt.py` finds them) and the licence files, with their run bits. It refuses a link, or a skill
+name already taken. It prints the findings, the text changes since the approved commit, and GitHub's compare link.
+Then it writes `commit` and `accepted` into the plugin's entry in `config.json`, and changes no other line. A finding
+still there keeps its reason; a new one gets an empty reason. For one of your plugins it writes only `accepted`, and
+only for a finding.
+
+`checkAll` runs in CI on every PR. It fetches each outside plugin at its commit and scans every plugin. It fails on any
+of these:
+- a tag that no longer points to its commit
+- an outside plugin with no commit
+- a finding with no reason
+- an accepted finding that no longer exists
+
+- [ ] Write the tests and see them fail. Implement and see them pass. The tests cover:
+      - Each rule, with one hit and one near miss. An HTML comment in fenced or inline code is a near miss.
+      - An id that survives a moved line, and changes when the text changes.
+      - `checkAll` failing on a moved tag, on an empty reason, and on an accepted finding that is gone.
+      - `approve` leaving every other line of `config.json` as it was.
+
+### Task 6: Prepare the forks, then approve every plugin
+
+A rename changes the skill's folder, the `name` in its `SKILL.md`, and every mention of it in the fork: other skills,
+commands, manifests, docs, tests and session-start text. Each fork then follows its own release steps, those of the
+`portable-plugin` skill, and its own tests must pass.
+
+- [ ] **Ask the owner** before pushing to any fork or creating one.
+- [ ] `sieener/skill`: prefix all 29 shipped skills with `matt-`. Release `mattpocock-skills--v1.3.2-sieener.3`.
+- [ ] `sieener/agent-skills`: prefix its 26 skills with `addy-`. Its 10 commands are not carried, and each only calls
+      one skill. So in the 5 skills that mention a command, such as `/spec`, name the `addy-…` skill it calls instead.
+      Release `agent-skills--v0.6.19-sieener.3`.
+- [ ] `sieener/superpowers`: merge upstream 7.1.0, then prefix its 15 skills with `obra-`. A mention such as
+      `superpowers:writing-plans` becomes `obra-writing-plans`. Release `superpowers--v7.1.0-sieener.1`.
+- [ ] Fork `PatternsDev/skills` as `sieener/pattern-dev`. Prefix each skill with its folder's framework (`js-`,
+      `react-` or `vue-`) unless its name starts with it. Add a LICENSE (MIT, credited to patterns.dev) and drop the
+      `.DS_Store` files. Tag `pattern-dev--v1.0.0-sieener.1`.
+- [ ] Check each fork: no old name is left in backticks, after a `/`, after `name:` or after `superpowers:`.
+- [ ] In this repo, `to-spec` becomes `matt-to-spec` in `plugins/house-style/SKILL.md`, and `teach` becomes
+      `matt-teach` in `plugins/tutor/SKILL.md`.
+- [ ] Run `plugin approve` for all 9 plugins.
+- [ ] **Ask the owner** to accept the findings. A finding's id holds its file's path, so a renamed skill's findings come
+      back with no reason, and the owner types each reason again. These 5 are known from today's plugins; the 3 new
+      ones add their own:
+
+| Plugin | Where | Rule | What it is |
+|---|---|---|---|
+| `archify` | `explainer/sources.mjs:14` | `secrets-path` | a list of secret file names; confirm it skips them |
+| `mattpocock-skills` | `matt-setup-pre-commit/SKILL.md:86` | `skips-safety` | says `--no-verify` is *not* the fix |
+| `diagram-design` | `references/presets/{blueprint,graphite,mono-print}.md:1` | `hidden-text` | a preset's name, dates and notes |
+
+### Task 7: The bundle and the command
+
+**Files:** `src/bundle.js`, `src/install.js`, `bin/agent-setup.js`, `test/cli.test.js`. **Uses:** all earlier tasks.
+
+**Produces:**
+
+```js
+build({ root, version, out })           // fetches each outside plugin at its commit; out: agent-setup.tgz, everything
+                                        // under package/; package/build.json holds the version and the checksum
+                                        // of each plugin bundled
+alteredPlugins(root, build)             // names whose folder is missing or differs from build.json
+fetchBundle({ repository, version })    // → the unpacked folder; repository from package.json, so a fork works as is
+installSelf({ root, home, version })    // → { undo(), done() }
+```
+
+A run goes in this order:
+
+1. Get a bundle when needed. `update` always downloads one with
+   `npm pack <release URL> --prefer-online --ignore-scripts`, runs it with the same words, marked as fetched, and stops.
+   A bare run and `check` do the same from a copy with no `build.json`, such as a git checkout or the `npx github:`
+   copy. They also do it from a copy whose plugins are missing or altered, except that `check` on an installed copy
+   reports it instead. A fetched run never downloads again: if its plugins are still altered, that is an error.
+   `remove` needs no bundle. `plugin` and `build` always work on the folder they run from.
+2. Plan and print. `check` stops here, and exits 1 when there is anything to do.
+3. Ask for Enter when a change asks and there is a terminal.
+4. Copy itself to `~/.local/share/agent-setup/<version>-<time>/`, then switch the link `current` to it in one rename.
+   `~/.local/bin/agent-setup` points at `current/bin/agent-setup.js`.
+5. Apply and save the state, then delete the older copy. On failure, switch `current` back.
+
+The release URLs are `releases/latest/download/agent-setup.tgz` and `releases/download/v<version>/agent-setup.tgz`. In
+tests, `AGENT_SETUP_BUNDLE=<file>` stands in for them.
+
+- [ ] Write the tests, running the real command with a temporary `HOME`, and see them fail. Implement and see them pass:
+
+| Test | Expect |
+|---|---|
+| first run from a git copy | downloads the bundle and sets up; then `agent-setup` prints `nothing to do`, exit 0 |
+| an unpacked bundle, no `npm` on PATH | the same result, with no download |
+| a plugin script with its run bit set | still has it on the device |
+| `update` to a bundle with other rules | rules files updated; one version folder left |
+| `update` with a cut-off file | exit 1; `current` is the old copy and `agent-setup check` still exits 0 |
+| a bundle with one plugin file changed | exit 1 naming the plugin; nothing written |
+| `plugin check` in a git checkout | runs there; no release bundle is downloaded |
+| `check` on a changed device | exit 1; every file in `HOME` unchanged |
+| `remove` | `HOME` as it was before, plus the backups |
+| `~/.local/bin` not on PATH | prints the line to add |
+
+### Task 8: Publish
+
+**Files:** `.github/workflows/ci.yml`, `README.md`, `AGENTS.md`, `THIRD-PARTY-NOTICES.md`
+
+- [ ] CI on every PR: the tests on Ubuntu and macOS with Node 24, plus one Ubuntu run on Node 20, and `plugin check`.
+- [ ] CI on `main` runs one at a time, with `contents: write`, and only after those pass. It runs
+      `build 1.<run number>.0`, then `gh release create v1.<run number>.0 agent-setup.tgz --target $GITHUB_SHA
+      --generate-notes`.
+- [ ] CI after the release, on clean Ubuntu: run `npx -y github:jasonsie/agent-setup`, then check that
+      `agent-setup check` exits 0. Then run the same bundle in a fresh `HOME` inside `sudo unshare -n`, where there is
+      no network.
+- [ ] Write the README:
+      - install, update and offline use
+      - how to change the default, and that a listed setting is put back on every run
+      - how to add a dotfile
+      - how to add one of your skills, and how to approve an outside plugin
+      - the prefixes, and what each suite is for
+      - what the scan cannot catch: harmful instructions in plain words
+      - that `onboard` needs `python3`
+      - how to install zkfy, web-clipper and daily-log by hand
+- [ ] Write the notices: archify (Apache-2.0), mattpocock-skills, diagram-design, superpowers, agent-skills and
+      patterns.dev (MIT), `onboard` (MIT), smol-toml (BSD-3-Clause).
+- [ ] **Ask the owner.** Then create `jasonsie/agent-setup` as a public repo, push, and watch the first release pass.
+
+### Task 9: The old repo: new names and a pointer
+
+The old install keeps running 11 features on this Mac, and some cite Matt's skills by their old names. Cloud sessions
+keep `my-config` main, which pins the old installer at 0.1.6 and Matt's skills under their old names. So each change
+keeps the old name working too.
+
+- [ ] **Ask the owner.** Then open one PR on `ai-dotfiles`:
+      - `ship-pr`, `open-pr` (with the docstring in `open_pr.py`) and `approve` cite "the `matt-pr` skill (`pr` in an
+        install without agent-setup)".
+      - `features/herdr-title/labels.json` adds the new names of Matt's skills and keeps the old ones. A test checks
+        that `/grilling` and `/matt-grilling` both get the label `grill`.
+      - `which-skill`, its `PHASE-BOUNDARIES.md`, `docs/how-it-works.md` and `AGENTS.md` use the new names, with one
+        line on the old ones.
+      - The README says the default config and these plugins moved to `agent-setup`.
+- [ ] After the merge, release `v0.1.7` by the repo's own steps.
+- [ ] Close PR #354, the rename plan, with a link to the new repo.
+
+### Task 10: Switch this Mac
+
+- [ ] **Ask the owner,** showing the new tool's `check` and the old installer's `check`.
+- [ ] In `my-config`, make a local branch `features-only` with:
+      - `installer.version` set to `0.1.7`.
+      - `plugins: []`, no `mcp`, empty `apps` blocks, and no `rules.md`.
+      - `features` cut to `statusline`, `small-commits`, `worktree-guard`, `git`, `herdr-title`, `upstream-docs`,
+        `web-teardown`, `learn`, `herdr`, `portable-plugin` and `collect-docs`.
+
+      Do not push it: cloud sessions still read `main`.
+- [ ] Run the old installer there with `npx github:jasonsie/ai-dotfiles#v0.1.7`. It takes off its 35 skills, so the
+      new tool does not run into them, and it leaves the rules files in place.
+- [ ] Run `npx github:jasonsie/agent-setup`. Expect 119 skills linked in `~/.claude/skills` and 134 in each of the
+      other two skills folders. Expect no change to rules, settings, MCP servers, Ghostty or Herdr.
+- [ ] Verify:
+      - `agent-setup check` exits 0.
+      - `ai-dotfiles commit check` still runs.
+      - Each of the four agents lists `house-style`, `matt-tdd`, `addy-tdd-workflow`, `vue-components` and, from the
+        old install, `learn`.
+      - Codex, Pi and Antigravity list `obra-brainstorming`; Claude still lists `superpowers:brainstorming`.
+      - `/matt-grilling` in a Herdr pane shows the label `grill`.
+- [ ] Restart open sessions.
+
+Way back: run `agent-setup remove`, then `git switch main` in `my-config`, then run the old installer at `v0.1.6`.
+
+## How we know it works
+
+- `node --test` and `node bin/agent-setup.js plugin check` pass, both locally and in CI.
+- A clean Linux machine goes from nothing to `nothing to do`, once online and once with no network (Task 8).
+- This Mac passes the checks of Task 10.
+- The daily path: change a line in `config/rules.md`, merge, run `agent-setup update`, and see it in all 4 rules files.
+- You run the one line on a real VM.
+
+## Not in this release
+
+- **What stays on the old install.** That is 11 items:
+  - the 7 hook and command features
+  - `learn`, `herdr`, `portable-plugin` and `collect-docs`
+
+  They move once plugins can carry hooks and commands. Then `ai-dotfiles`, `my-config` and the cloud setup can go. Until
+  then:
+  - VMs have none of the 11.
+  - `which-skill` on your Mac knows Matt's skills, by their new names, but not Addy's, obra's or the patterns.dev
+    ones.
+- **Plugin parts other than skills:** agent-skills' 10 commands and 5 reviewer agents, and superpowers' session-start
+  hook outside Claude.
+- **zkfy, web-clipper and daily-log.** Later, agent-setup installs them through each agent's own plugin system, from a
+  local folder in its bundle, once each agent's handling of local plugins is tested. Their Python, Playwright, Node and
+  vault setup stay by hand.
+- **Not supported yet:** npm, Neovim, Gemini CLI and Copilot CLI. `my-config` names neither of those two CLIs.
