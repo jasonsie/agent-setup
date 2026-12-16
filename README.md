@@ -2,7 +2,7 @@
 
 One default setup for coding agents, the same on every Mac or Linux device. It sets up Claude Code, Codex, Pi and Antigravity: rules, settings, MCP servers and skills. It also copies a few dotfiles, such as Ghostty and Herdr.
 
-It never installs an app or a package. A device needs Node 20 or later, `tar`, and for the first run `git`. Windows: use WSL.
+It never installs an app or a package. A device needs Node 20 or later, `tar`, and for the first run `git`. Installing from the network and `update` also need `npm`, which some Linux packages leave out of Node. Windows: use WSL.
 
 ## Install
 
@@ -14,7 +14,7 @@ npx github:jasonsie/agent-setup
 
 This downloads the newest release (a **bundle**: one file holding the tool, the default and every plugin), checks it, applies it, and installs the `agent-setup` command in `~/.local/bin`. If that folder is not on your `PATH`, the run prints the line to add.
 
-Type the full address. The bare `npx agent-setup` is a different package that anyone could publish.
+Type the full address. Nobody owns the name `agent-setup` on npm, so the bare `npx agent-setup` could run anyone's package.
 
 ## Update
 
@@ -117,13 +117,13 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `diagram-design` | 1 | none | editorial diagrams and charts from a description |
 | `archify` | 2 | none | architecture diagrams traced from a repo's code |
 
-The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. A pattern-dev skill gets its framework as prefix, unless its name starts with it already.
+The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. A pattern-dev skill gets its framework as prefix, unless its name starts with it already.
 
 Skills are links to one copy on the device. Rules, settings and app files are real files.
 
 This release carries skills only. Commands, reviewer agents and hooks of the outside suites are not carried.
 
-`onboard` runs `python3 facts.py` when an agent uses it, so it needs `python3`. The tool itself needs only Node.
+`onboard` runs `python3 facts.py` when an agent uses it, so it needs `python3`.
 
 ## Install by hand
 
