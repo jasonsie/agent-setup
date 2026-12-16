@@ -1,4 +1,4 @@
-import { accessSync, constants, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { APPS } from './apps.js'
 import { backupPathFor, fingerprint, linkAbove, look } from './files.js'
@@ -94,6 +94,7 @@ function planServers({ app, live, wanted, claimed, path, claude }) {
 function serversSection(id, app, path, wanted, state, claude) {
   return {
     id,
+    idle: !Object.keys(wanted?.mcp ?? {}).length && !state.mcp[id],
     plan(live) {
       const claimed = state.mcp[id]?.servers ?? {}
       const result = planServers({ app, live, wanted: wanted?.mcp ?? {}, claimed, path, claude })
@@ -109,6 +110,7 @@ function serversSection(id, app, path, wanted, state, claude) {
 function settingsSection(id, app, path, wanted, state) {
   return {
     id,
+    idle: !Object.keys(wanted?.settings?.[id] ?? {}).length && !state.settings[id],
     plan(live) {
       const claimed = state.settings[id] ?? { keys: {} }
       const { edits, left, keys, was } = planKeys({ live, wanted: wanted?.settings?.[id] ?? {}, claimed, path })
@@ -154,6 +156,10 @@ function findExecutable(name, searchPath = '') {
   return undefined
 }
 
+function lookThrough(path) {
+  return existsSync(path) ? { kind: 'file', data: readFileSync(path) } : { kind: 'absent' }
+}
+
 function writeReason(planned) {
   const editing = planned.filter((one) => one.edits.length)
   const names = [...new Set(editing.map((one) => APPS[one.id].name))]
@@ -161,14 +167,17 @@ function writeReason(planned) {
 }
 
 function planFile(path, { format, sections, readOnly }, { home, backups }, part, next) {
+  // Nothing named: the file is not this step's.
+  if (sections.every((section) => section.idle)) return
   const carryAll = (why) => {
     part.left.push({ path, why })
     for (const section of sections) section.carry(next)
   }
   try {
-    const linked = linkAbove(home, path)
+    // Claude Code's own command writes its file, so a link there only has to be read through.
+    const linked = !readOnly && linkAbove(home, path)
     if (linked) return carryAll(linked)
-    const here = look(path)
+    const here = readOnly ? lookThrough(path) : look(path)
     if (here.kind === 'link') return carryAll(`a link is there (to ${here.target})`)
     if (!['absent', 'file'].includes(here.kind)) return carryAll(`a ${here.kind === 'dir' ? 'folder' : here.kind} is there, not a file`)
     const text = here.kind === 'file' ? here.data.toString('utf8') : ''

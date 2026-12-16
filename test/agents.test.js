@@ -327,3 +327,30 @@ test('CODEX_HOME elsewhere, and an AGENTS.override.md with content, each give a 
   assert.ok(warnings.some((w) => /AGENTS\.override\.md/.test(w)))
   assert.ok(warnings.some((w) => /CODEX_HOME.*\/elsewhere\/codex/.test(w)))
 })
+
+test('a file whose agent has nothing wanted and nothing claimed is not read: no left, no warning', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{ // comments\n}', '.pi/agent/mcp.json': 'not json' })
+  symlinkSync(join(home, 'elsewhere'), join(home, '.gemini'))
+  const part = planFor(home, backups, null)
+  assert.deepEqual(part, { changes: [], left: [], warnings: [], state: { settings: {}, mcp: {} } })
+})
+
+test('with claude on PATH a linked ~/.claude.json is only read: the server goes through the command, nothing is left', () => {
+  const { home, backups } = makeDevice()
+  const { claude, env } = fakeClaude()
+  put(home, { 'dotfiles/claude.json': '{"numStartups": 3}' })
+  symlinkSync(join(home, 'dotfiles/claude.json'), join(home, '.claude.json'))
+  const part = planFor(home, backups, withServer(), NONE, env)
+  assert.equal(part.left.filter((entry) => entry.path === join(home, '.claude.json')).length, 0)
+  assert.deepEqual(part.changes.filter((c) => c.do === 'run').map((c) => c.argv[0]), [claude])
+  assert.deepEqual(part.state.mcp['claude-code'].servers, { context7: CONTEXT7 })
+})
+
+test('without claude on PATH a linked ~/.claude.json is left, as any file we would write', () => {
+  const { home, backups } = makeDevice()
+  put(home, { 'dotfiles/claude.json': '{}' })
+  symlinkSync(join(home, 'dotfiles/claude.json'), join(home, '.claude.json'))
+  const part = planFor(home, backups, withServer())
+  assert.ok(part.left.some((entry) => entry.path === join(home, '.claude.json')))
+})
