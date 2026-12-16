@@ -148,6 +148,28 @@ test('the third write fails: the first two are undone and state is as given', ()
   assert.deepEqual(state, EMPTY)
 })
 
+// M1: the device's own target is kept, as any replaced thing that was not ours is.
+test('a link the device pointed elsewhere is moved to the backups before ours replaces it, and back on undo', () => {
+  const device = makeDevice()
+  const config = makeDefault({ tutor: {} })
+  const { next } = converge(device, config, EMPTY)
+  const link = join(device.home, '.claude/skills/tutor')
+  unlinkSync(link)
+  symlinkSync('/somewhere/else', link)
+  const backups = join(device.backups, '..', 't2')
+  const result = plan({ ...config, home: device.home, state: next, backups })
+  const change = result.changes.find((c) => c.path === link)
+  assert.equal(change.backup, join(backups, '.claude/skills/tutor'))
+  const clash = { do: 'link', path: join(device.home, 'x'), why: 'x', asks: false, seen: 'file', target: '/t' }
+  assert.throws(() => apply([change, clash], { home: device.home, run: () => {} }), /changed since the plan/)
+  assert.equal(readlinkSync(link), '/somewhere/else')
+  assert.ok(!existsSync(change.backup))
+  apply([change], { home: device.home, run: () => {} })
+  assert.equal(readlinkSync(change.backup), '/somewhere/else')
+  assert.equal(readlinkSync(link), next.links['.claude/skills/tutor'].target)
+  assert.deepEqual(result.next.links['.claude/skills/tutor'], next.links['.claude/skills/tutor'])
+})
+
 test('run changes call run(argv), and run(undo) when a later change fails', () => {
   const device = makeDevice()
   const calls = []

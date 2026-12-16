@@ -58,7 +58,8 @@ const actions = {
     const here = verify(change, context.home)
     if (here.kind === 'absent') makeParents(change.path, context)
     saveBackup(change, here, context, { move: true })
-    if (here.kind === 'link') {
+    // A link moved to the backups has left the path empty.
+    if (here.kind === 'link' && !change.backup) {
       context.undoStack.push(() => putBack(change.path, here))
       replaceLink(change.path, change.target)
     } else {

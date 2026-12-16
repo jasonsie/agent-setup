@@ -113,9 +113,11 @@ function planLink(path, { target, why }, here, owned, ctx, part) {
   const retargeted = here.kind === 'link' && here.target !== owned.target
   const replacesOurs = ['file', 'dir'].includes(here.kind) && owned
   const newBackup = backupPathFor(ctx.backups, ctx.home, path)
+  // The device's own link goes to the backups as a link. As with an edit to our file, the state keeps the backup
+  // of what was there before agent-setup, which is what `remove` gives back.
   part.changes.push({
     do: 'link', path, why, asks: foreign || retargeted || Boolean(replacesOurs),
-    ...((foreign || replacesOurs) && { backup: newBackup }), seen: fingerprint(here), target,
+    ...((foreign || retargeted || replacesOurs) && { backup: newBackup }), seen: fingerprint(here), target,
   })
   const backup = foreign ? newBackup : owned?.backup
   part.state.links[key] = { target, ...(backup && { backup }) }
