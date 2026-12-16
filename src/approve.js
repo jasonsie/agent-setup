@@ -1,0 +1,156 @@
+import { execFileSync } from 'node:child_process'
+import {
+  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, relative, sep } from 'node:path'
+
+const SOURCE = /^github:([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
+const COMMIT = /^[0-9a-f]{40}$/
+const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
+const LICENCE_FILE = /^(?:LICENSE|LICENCE|COPYING|NOTICE|THIRD_PARTY|THIRD-PARTY)/i
+
+const lstatOrNull = path => {
+  try {
+    return lstatSync(path)
+  } catch {
+    return null
+  }
+}
+const isRealFolder = path => lstatOrNull(path)?.isDirectory() ?? false
+const isRealFile = path => lstatOrNull(path)?.isFile() ?? false
+
+function parseSource(source) {
+  const match = SOURCE.exec(source ?? '')
+  if (!match) throw new Error(`source "${source}" is not github:<owner>/<repo>`)
+  return { owner: match[1], repo: match[2] }
+}
+
+export async function downloadCommit({ source, commit }) {
+  const { owner, repo } = parseSource(source)
+  const response = await fetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/${commit}`)
+  if (!response.ok) throw new Error(`download of ${source} at ${commit} failed: HTTP ${response.status}`)
+  return Buffer.from(await response.arrayBuffer())
+}
+
+function extractTarball(bytes, into) {
+  const file = join(into, '..', `${into.split(sep).pop()}.tgz`)
+  writeFileSync(file, bytes)
+  try {
+    execFileSync('tar', ['-xzf', file, '-C', into, '--strip-components=1'], { stdio: 'pipe' })
+  } finally {
+    rmSync(file, { force: true })
+  }
+}
+
+function frontmatterName(text) {
+  const head = text.replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---/)?.[1] ?? ''
+  const value = head.split('\n').find(line => line.startsWith('name:'))?.slice(5).trim() ?? ''
+  return value.replace(/^(["'])(.*)\1$/, '$2')
+}
+
+function readManifest(item) {
+  const path = join(item, '.claude-plugin/plugin.json')
+  try {
+    const manifest = isRealFile(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
+    return typeof manifest === 'object' && manifest !== null && !Array.isArray(manifest) ? manifest : {}
+  } catch {
+    return {}
+  }
+}
+
+function throughLink(root, path) {
+  const parts = relative(root, path).split(sep)
+  return parts.some((_, depth) => lstatOrNull(join(root, ...parts.slice(0, depth + 1)))?.isSymbolicLink())
+}
+
+function listedFolders(item) {
+  const { skills = [] } = readManifest(item)
+  return (Array.isArray(skills) ? skills : [skills]).map(path => {
+    if (typeof path !== 'string') throw new Error(`its manifest's skills holds ${JSON.stringify(path)}, which is not a path`)
+    if (path !== '.' && !path.startsWith('./')) throw new Error(`its skills path ${path} does not start with "./"`)
+    if (path.split('/').includes('..')) throw new Error(`its skills path ${path} leaves the plugin`)
+    const folder = join(item, path)
+    if (!isRealFolder(folder) || throughLink(item, folder)) throw new Error(`its skills path ${path} is not a folder in the plugin`)
+    return folder
+  })
+}
+
+function skillsIn(root, folder) {
+  return readdirSync(folder, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() || entry.isSymbolicLink())
+    .map(entry => join(folder, entry.name))
+    .sort()
+    .filter(skill => isRealFile(join(skill, 'SKILL.md')) && !throughLink(root, join(skill, 'SKILL.md')))
+}
+
+// A skill is named by its folder; one at the plugin's root, whose folder is a temporary copy, by its frontmatter
+// `name`, else by the plugin's.
+function skillName(item, folder) {
+  if (folder !== item) return folder.split(sep).pop()
+  const name = frontmatterName(readFileSync(join(folder, 'SKILL.md'), 'utf8')) || readManifest(item).name
+  if (typeof name !== 'string' || !SKILL_NAME.test(name)) throw new Error('the skill at its root has no name')
+  return name
+}
+
+// The default `skills/` folder and what the manifest's `skills` adds to it, each listed path a skill folder or a
+// folder of them.
+function skillFolders(item) {
+  const folders = []
+  const base = join(item, 'skills')
+  if (isRealFolder(base)) folders.push(...skillsIn(base, base))
+  for (const listed of listedFolders(item)) {
+    const direct = isRealFile(join(listed, 'SKILL.md')) && !throughLink(listed, join(listed, 'SKILL.md'))
+    folders.push(...(direct ? [listed] : skillsIn(item, listed)))
+  }
+  const found = new Map()
+  for (const folder of folders) {
+    const name = skillName(item, folder)
+    if (found.has(name) && found.get(name) !== folder) throw new Error(`two skills are named ${name}`)
+    found.set(name, folder)
+  }
+  return found
+}
+
+function copyKept(from, to, shown) {
+  const entry = lstatSync(from)
+  if (entry.isSymbolicLink()) throw new Error(`${shown} is a link`)
+  if (entry.isDirectory()) {
+    mkdirSync(to)
+    for (const name of readdirSync(from).sort()) copyKept(join(from, name), join(to, name), `${shown}/${name}`)
+  } else if (entry.isFile()) {
+    copyFileSync(from, to)
+    chmodSync(to, entry.mode & 0o777)
+  } else {
+    throw new Error(`${shown} is not a plain file`)
+  }
+}
+
+function licenceFiles(item) {
+  return readdirSync(item).filter(name => LICENCE_FILE.test(name) && !isRealFolder(join(item, name))).sort()
+}
+
+// Downloads `source` at `commit` and writes only its skill folders and root licence files into `into`, which it
+// replaces: `<into>/<skill>/...` per skill, licences at `<into>/`.
+export async function fetchPlugin({ source, commit, into, download = downloadCommit }) {
+  parseSource(source)
+  if (!COMMIT.test(commit ?? '')) throw new Error(`commit "${commit}" is not a 40-character commit id`)
+  if (lstatOrNull(into)?.isSymbolicLink()) throw new Error(`${into} is a link`)
+  const work = mkdtempSync(join(tmpdir(), 'agent-setup-fetch-'))
+  try {
+    const repo = join(work, 'repo')
+    mkdirSync(repo)
+    extractTarball(await download({ source, commit }), repo)
+    const skills = skillFolders(repo)
+    if (skills.size === 0) throw new Error(`${source} has no skill folders`)
+    const kept = join(work, 'kept')
+    mkdirSync(kept)
+    for (const [name, folder] of skills) copyKept(folder, join(kept, name), relative(repo, folder) || '.')
+    for (const name of licenceFiles(repo)) copyKept(join(repo, name), join(kept, name), name)
+    rmSync(into, { recursive: true, force: true })
+    mkdirSync(join(into, '..'), { recursive: true })
+    copyKept(kept, into, '')
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
