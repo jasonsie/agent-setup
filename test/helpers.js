@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after } from 'node:test'
@@ -52,4 +52,20 @@ export function makeDevice() {
   const home = join(tempFolder('home'), 'my home')
   mkdirSync(home)
   return { home, backups: join(tempFolder('state'), 'backups', 't1') }
+}
+
+// Every path under a folder, links shown by target, for comparing a device before and after.
+export function snapshot(folder) {
+  const out = {}
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const full = join(directory, entry.name)
+      const key = full.slice(folder.length)
+      if (entry.isSymbolicLink()) out[key] = `-> ${readlinkSync(full)}`
+      else if (entry.isDirectory()) { out[key] = 'dir'; walk(full) }
+      else out[key] = readFileSync(full, 'utf8')
+    }
+  }
+  walk(folder)
+  return out
 }
