@@ -74,126 +74,92 @@ function inEmoji(line, at) {
 
 const hasInvisible = line => [...line.matchAll(INVISIBLE)].some(found => !inEmoji(line, found.index))
 
-const RAW_TEXT_BLOCK = /^ {0,3}<(pre|script|style|textarea)(?=[\s>]|$)/i
-const HTML_BLOCK = /^ {0,3}<[A-Za-z/!?]/
+// Indentation and container marks (quote, list item) before a line's content.
+const CONTAINER_PREFIX = /^(?:[ \t]|>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t]))*/
+const FRONT_MATTER_FENCES = ['---', '...']
 
-// What each line is, read in order in one of three states: fenced code, an HTML block, or text. A fence is a run of
-// 3 or more backticks or tildes (a backtick fence's info string holds no backtick) closed by the same character at
-// least as long; an opener may follow a list marker or quote mark, and a closer is read loosely, so a fence ends
-// early rather than late. An HTML block starts at a line beginning `<` and a letter, `/`, `!` or `?`, and ends at the
-// next blank line, or for pre, script, style and textarea at their closing tag. Inside a fence an HTML-looking line is
-// code; inside an HTML block a fence-looking line is HTML.
-function blockKinds(lines) {
-  const kinds = []
+// `<!--` through `-->`, with no other comment inside, and nothing after it.
+function isOneComment(content) {
+  const end = content.indexOf('-->', 4)
+  return content.startsWith('<!--') && end !== -1 && !content.slice(4, end).includes('<!--') && content.slice(end + 3).trim() === ''
+}
+
+// A line that a renderer might read differently from a fence-by-column-0 reading: an indented or contained fence,
+// markup that starts a line, or a comment that does not close on its line.
+function unsettlesFences(line) {
+  const content = line.slice(CONTAINER_PREFIX.exec(line)[0].length)
+  if (/^(?:`{3,}|~{3,})/.test(content)) return true
+  if (content.startsWith('<') && !isOneComment(content)) return true
+  const last = line.lastIndexOf('<!--')
+  return last !== -1 && line.indexOf('-->', last + 4) === -1
+}
+
+// What each line is: front matter, fenced code, or text. Fences open and close at column 0 only (an opener is 3 or
+// more backticks with none in the info string, or 3 or more tildes; a closer is the same character, as long, then
+// only whitespace). `plain` is false when anything in the text might make a renderer read a fence differently.
+function layout(lines) {
+  const kinds = lines.map(() => 'text')
+  const fenceIds = []
+  let plain = true
   let fence = null
-  let html = null
-  for (const line of lines) {
+  let fences = 0
+  let from = 0
+  if (lines[0] === '---') {
+    const end = lines.findIndex((line, index) => index > 0 && FRONT_MATTER_FENCES.includes(line))
+    if (end !== -1) {
+      kinds.fill('front', 0, end + 1)
+      from = end + 1
+    }
+  }
+  for (let index = from; index < lines.length; index++) {
+    const line = lines[index]
     if (fence) {
-      kinds.push('fence')
+      kinds[index] = 'fence'
+      fenceIds[index] = fences
       if (fence.closes.test(line)) fence = null
-    } else if (html) {
-      const closed = html.raw ? new RegExp(`</${html.raw}[\\s>]|</${html.raw}$`, 'i').test(line) : line.trim() === ''
-      kinds.push(html.raw || !closed ? 'html' : 'text')
-      if (closed) html = null
-    } else {
-      const opener = /^(?: {0,3}|[ \t>]*(?:[-+*]|\d{1,9}[.)])[ \t]+|[ \t]*>[ \t]*)(?:(`{3,})[^`]*$|(~{3,}))/.exec(line)
-      const marks = opener && (opener[1] ?? opener[2])
-      if (marks) {
-        kinds.push('fence')
-        fence = { closes: new RegExp(`^[ \\t>]*${marks[0]}{${marks.length},}[ \\t]*$`) }
-      } else if (HTML_BLOCK.test(line)) {
-        kinds.push('html')
-        const raw = RAW_TEXT_BLOCK.exec(line)?.[1].toLowerCase()
-        html = { raw }
-        if (raw && new RegExp(`</${raw}[\\s>]|</${raw}$`, 'i').test(line)) html = null
-        else if (!raw) html = {}
-      } else {
-        kinds.push('text')
-      }
-    }
-  }
-  return kinds
-}
-
-// Code spans of one line, left to right: a run of backticks that an odd run of backslashes does not escape opens a
-// span that the next run of as many closes. Returns [start, end) pairs.
-function codeSpans(line) {
-  const spans = []
-  for (let i = 0; i < line.length;) {
-    if (line[i] === '\\') i += 2
-    else if (line[i] !== '`') i++
-    else {
-      let run = i
-      while (line[run] === '`') run++
-      let close = -1
-      for (let j = run; j < line.length && close === -1;) {
-        let next = j
-        while (line[next] === '`') next++
-        if (next === j) j++
-        else if (next - j === run - i) close = j
-        else j = next
-      }
-      if (close === -1) i = run
-      else {
-        spans.push([i, close + run - i])
-        i = close + run - i
-      }
-    }
-  }
-  return spans
-}
-
-// Whether the comment from `at` to `end` is plain inline code and nothing a reader would see as markup: all of it
-// inside one code span, the paragraph not an HTML block, and no other `<` on the line to start a tag or autolink.
-function isInlineCode(line, at, end, paragraphIsHtml) {
-  if (paragraphIsHtml) return false
-  const spans = codeSpans(line)
-  if (!spans.some(([from, to]) => from < at && end + 3 < to)) return false
-  const outside = [...spans].reverse().reduce((text, [from, to]) => text.slice(0, from) + text.slice(to), line)
-  return !outside.includes('<')
-}
-
-// HTML comments that are not code: GitHub hides them, the agent reads them. Each is reported at the line that opens
-// it, with the lines it spans as its text; a comment still open when a fence starts ends there. Doubt flags.
-function* htmlComments(lines) {
-  const kinds = blockKinds(lines)
-  let openFrom = null
-  const paragraphIsHtml = index => {
-    let first = index
-    while (first > 0 && lines[first - 1].trim() !== '' && kinds[first - 1] !== 'fence') first--
-    return kinds[index] === 'html' || lines[first].trimStart().startsWith('<')
-  }
-  for (const [index, line] of lines.entries()) {
-    if (kinds[index] === 'fence') {
-      if (openFrom !== null) yield { index: openFrom, text: lines.slice(openFrom, index).join('\n') }
-      openFrom = null
       continue
     }
-    let rest = line
+    const opener = /^(?:(`{3,})[^`]*|(~{3,})[^]*)$/.exec(line)
+    if (opener) {
+      const marks = opener[1] ?? opener[2]
+      kinds[index] = 'fence'
+      fenceIds[index] = ++fences
+      fence = { closes: new RegExp(`^${marks[0]}{${marks.length},}\\s*$`) }
+    } else if (plain && unsettlesFences(line)) {
+      plain = false
+    }
+  }
+  return { kinds, fenceIds, plain }
+}
+
+// HTML comments: GitHub hides them, the agent reads them. Each is reported at the line that opens it, with the
+// lines it spans, through the one holding `-->`, as its text. Only a comment wholly inside one fenced block of a
+// plain file is let go; every other comment is flagged, inline code included.
+function* htmlComments(lines) {
+  const { kinds, fenceIds, plain } = layout(lines)
+  const letGo = (start, end) => plain && kinds[start] === 'fence' && kinds[end] === 'fence' && fenceIds[start] === fenceIds[end]
+  let openFrom = null
+  for (const [index, line] of lines.entries()) {
+    let position = 0
     if (openFrom !== null) {
       const end = line.indexOf('-->')
       if (end === -1) continue
-      yield { index: openFrom, text: lines.slice(openFrom, index + 1).join('\n') }
+      if (!letGo(openFrom, index)) yield { index: openFrom, text: lines.slice(openFrom, index + 1).join('\n') }
       openFrom = null
-      rest = line.slice(end + 3)
+      position = end + 3
     }
-    let from = 0
     let reported = false
     for (;;) {
-      const at = rest.indexOf('<!--', from)
+      const at = line.indexOf('<!--', position)
       if (at === -1) break
-      const end = rest.indexOf('-->', at + 4)
-      if (end !== -1 && isInlineCode(rest, at, end, paragraphIsHtml(index))) {
-        from = end + 3
-        continue
-      }
+      const end = line.indexOf('-->', at + 4)
       if (end === -1) {
         openFrom = index
         break
       }
-      if (!reported) yield { index, text: line }
+      if (!reported && !letGo(index, index)) yield { index, text: line }
       reported = true
-      from = end + 3
+      position = end + 3
     }
   }
   if (openFrom !== null) yield { index: openFrom, text: lines.slice(openFrom).join('\n') }
