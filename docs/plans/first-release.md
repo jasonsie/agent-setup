@@ -445,8 +445,8 @@ checkAll({ root })           // → [{plugin, why}]; empty when every plugin pas
 
 Port `INVISIBLE`, `in_emoji` and `PATTERNS` from `security.py` for `hidden-text` and `download-run`.
 
-`approve` refuses npm before 11. For an outside plugin, it first finds the commit the tag points to, with
-`git ls-remote`. Then it runs `npm pack <source>#<commit> --ignore-scripts`. It keeps only the skill folders (found as
+For an outside plugin, `approve` first finds the commit the tag points to, with `git ls-remote`. Then it downloads
+GitHub's archive of that commit and unpacks it with `tar`, which runs nothing. It keeps only the skill folders (found as
 `skill_folders` in `adapt.py` finds them) and the licence files, with their run bits. It refuses a link, or a skill
 name already taken. It prints the findings, the text changes since the approved commit, and GitHub's compare link.
 Then it writes `commit` and `accepted` into the plugin's entry in `config.json`, and changes no other line. A finding
