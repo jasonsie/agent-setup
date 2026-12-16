@@ -1,5 +1,7 @@
 # agent-setup: first release
 
+The plugins were renamed author first after this release, and `onboard` became `affaan-onboard`; the README has today's names.
+
 ## Context
 
 `ai-dotfiles` does too much. It is about 27,000 lines in two languages, split over two repos, and its update command is

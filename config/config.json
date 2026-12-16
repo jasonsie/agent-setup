@@ -21,7 +21,7 @@
         "hidden-text facts.py 8805cc1a422ed5ea3068ba4b7323acce": "strips a byte-order mark from a file's first line"
       }
     },
-    "mattpocock-skills": {
+    "matt-skills": {
       "source": "github:sieener/skill",
       "tag": "mattpocock-skills--v1.3.2-sieener.3",
       "commit": "8b151e4a4d865ec16e11da78c774885884b5cb34",
@@ -30,7 +30,7 @@
         "skips-safety matt-setup-pre-commit/SKILL.md 8d1899ebea7a4363d0b567ae4a2a2a71": "says --no-verify is not the fix"
       }
     },
-    "diagram-design": {
+    "cathryn-diagram-design": {
       "source": "github:sieener/diagram-design",
       "tag": "diagram-design--v2.6.262-sieener.1",
       "commit": "4a32b9fa83a4a448eb7aa1111b4551a445d12387",
@@ -47,7 +47,7 @@
         "hidden-text diagram-design/references/profiles.md 450ba37fd08feb124a2079e67cc4432b": "names the profile header, in inline code"
       }
     },
-    "archify": {
+    "tt-a1i-archify": {
       "source": "github:sieener/archify",
       "tag": "archify--v3.3.5-sieener.2",
       "commit": "95c2f08cc209680aca1685fa45e249a6faf2bd02",
@@ -64,7 +64,7 @@
         "hidden-text archify-pr/references/pr-workflow.md 9afa19ac28b07228dcf9ad9fc6925a10": "names the PR body's marker block, in inline code"
       }
     },
-    "superpowers": {
+    "obra-superpowers": {
       "source": "github:sieener/superpowers",
       "tag": "superpowers--v7.1.0-sieener.1",
       "agents": ["codex", "pi", "antigravity"],
@@ -81,7 +81,7 @@
         "secrets-path obra-systematic-debugging/SKILL.md 14e6321c3f4a13129ccd08d35a57146a": "a debugging example lists keychains; reads no secret"
       }
     },
-    "agent-skills": {
+    "addy-agent-skills": {
       "source": "github:sieener/agent-skills",
       "tag": "agent-skills--v0.6.19-sieener.3",
       "commit": "7cde13465964877aa2cb23ddfef27d0553b04d69",
@@ -91,6 +91,6 @@
         "hidden-text addy-source-driven-development/SKILL.md 76cbe51589968716b06e7bd5ceb988ec": "upstream's note: injection examples are described, not quoted"
       }
     },
-    "pattern-dev": {"source": "github:sieener/pattern-dev", "tag": "pattern-dev--v1.0.0-sieener.1", "commit": "c0bb6820690a4c33ddaf6f8ee25457a57d480f5e", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"}
+    "addy-pattern-dev": {"source": "github:sieener/pattern-dev", "tag": "pattern-dev--v1.0.0-sieener.1", "commit": "c0bb6820690a4c33ddaf6f8ee25457a57d480f5e", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"}
   }
 }

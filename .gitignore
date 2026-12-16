@@ -1,9 +1,9 @@
-/plugins/mattpocock-skills/
-/plugins/diagram-design/
-/plugins/archify/
-/plugins/superpowers/
-/plugins/agent-skills/
-/plugins/pattern-dev/
+/plugins/matt-skills/
+/plugins/cathryn-diagram-design/
+/plugins/tt-a1i-archify/
+/plugins/obra-superpowers/
+/plugins/addy-agent-skills/
+/plugins/addy-pattern-dev/
 node_modules/
 *.tgz
 .DS_Store

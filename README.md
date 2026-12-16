@@ -88,7 +88,7 @@ An outside plugin comes from another repo, at a tag. The device never trusts the
 1. In `config.json`, set its `source` and `tag`:
 
    ```json
-   "diagram-design": {"source": "github:sieener/diagram-design", "tag": "diagram-design--v2.6.262-sieener.1"}
+   "cathryn-diagram-design": {"source": "github:sieener/diagram-design", "tag": "diagram-design--v2.6.262-sieener.1"}
    ```
 
 2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
@@ -110,14 +110,14 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `house-style` | 1 | none | writing for people: the company style and its templates |
 | `tutor` | 1 | none | replies that teach the answer; needs `house-style` |
 | `affaan-onboard` | 1 | none | getting to know an unfamiliar repo; needs `python3` |
-| `mattpocock-skills` | 29 | `matt-` | Matt Pocock's engineering skills: grilling a plan, test-first work, PRs |
-| `agent-skills` | 26 | `addy-` | Addy Osmani's production-grade workflows for each phase of building software |
-| `superpowers` | 15 | `obra-` | Jesse Vincent's method: brainstorm, plan, run subagents, debug, review. For Codex, Pi and Antigravity; Claude Code keeps its own synced copy |
-| `pattern-dev` | 58 | `js-`, `react-`, `vue-` | patterns.dev's design and performance patterns for JavaScript, React and Vue |
-| `diagram-design` | 1 | none | editorial diagrams and charts from a description |
-| `archify` | 2 | none | architecture diagrams traced from a repo's code |
+| `matt-skills` | 29 | `matt-` | Matt Pocock's engineering skills: grilling a plan, test-first work, PRs |
+| `addy-agent-skills` | 26 | `addy-` | Addy Osmani's production-grade workflows for each phase of building software |
+| `obra-superpowers` | 15 | `obra-` | Jesse Vincent's method: brainstorm, plan, run subagents, debug, review. For Codex, Pi and Antigravity; Claude Code keeps its own synced copy |
+| `addy-pattern-dev` | 58 | `js-`, `react-`, `vue-` | patterns.dev's design and performance patterns for JavaScript, React and Vue |
+| `cathryn-diagram-design` | 1 | none | editorial diagrams and charts from a description |
+| `tt-a1i-archify` | 2 | none | architecture diagrams traced from a repo's code |
 
-The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. A pattern-dev skill gets its framework as prefix, unless its name starts with it already.
+The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. An addy-pattern-dev skill gets its framework as prefix, unless its name starts with it already.
 
 Skills are links to one copy on the device. Rules, settings and app files are real files.
 

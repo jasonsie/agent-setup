@@ -65,7 +65,7 @@ test('the real default loads', () => {
   assert.equal(d.settings.codex.sandbox_mode, 'workspace-write')
   assert.equal(d.settings['claude-code'].model, 'opus')
   assert.deepEqual(d.mcp.context7, { command: 'npx', args: ['-y', '@upstash/context7-mcp'] })
-  assert.ok(!d.plugins.superpowers.agents.includes('claude-code'))
+  assert.ok(!d.plugins['obra-superpowers'].agents.includes('claude-code'))
   assert.deepEqual(d.plugins.tutor.needs, ['house-style'])
   assert.deepEqual(d.plugins['house-style'].agents, ['claude-code', 'codex', 'pi', 'antigravity'])
   assert.deepEqual(d.plugins['house-style'].accepted, {})
