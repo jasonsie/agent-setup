@@ -76,12 +76,18 @@ const hasInvisible = line => [...line.matchAll(INVISIBLE)].some(found => !inEmoj
 
 // Indentation and container marks (quote, list item) before a line's content.
 const CONTAINER_PREFIX = /^(?:[ \t]|>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t]))*/
-const FRONT_MATTER_FENCES = ['---', '...']
+// A fence opener at column 0: 3 or more backticks with none in the info string, or 3 or more tildes.
+const FENCE_OPENER = /^(?:(`{3,})[^`]*|(~{3,})[^]*)$/
+// As pandoc reads front matter: a `---` line 1 to the next `---` or `...`, with trailing spaces or tabs.
+const FRONT_MATTER_OPENER = /^---[ \t]*$/
+const FRONT_MATTER_CLOSER = /^(?:---|\.\.\.)[ \t]*$/
+// A delimiter to a reader that trims any whitespace.
+const LOOSE_DELIMITER = /^(?:---|\.\.\.)\s*$/
 
-// `<!--` through `-->`, with no other comment inside, and nothing after it.
+// `<!--` through `-->`, with no other comment inside, and only spaces or tabs after it.
 function isOneComment(content) {
   const end = content.indexOf('-->', 4)
-  return content.startsWith('<!--') && end !== -1 && !content.slice(4, end).includes('<!--') && content.slice(end + 3).trim() === ''
+  return content.startsWith('<!--') && end !== -1 && !content.slice(4, end).includes('<!--') && /^[ \t]*$/.test(content.slice(end + 3))
 }
 
 // A line that a renderer might read differently from a fence-by-column-0 reading: an indented or contained fence,
@@ -100,54 +106,55 @@ const isIndentedFence = line => {
   return prefix.length > 0 && /^(?:`{3,}|~{3,})/.test(line.slice(prefix.length))
 }
 
-// What each line is: front matter, fenced code, or text. Fences open and close at column 0 only (an opener is 3 or
-// more backticks with none in the info string, or 3 or more tildes; a closer is the same character, as long, then
-// only whitespace). `plain` is false when anything might make a renderer read a fence differently: markup in the
-// text or in front matter (GitHub renders front matter it cannot parse as Markdown), an indented fence mark anywhere,
-// or a BOM (cmark strips it, which can move a fence to column 0).
-function layout(lines, hasBom) {
-  const kinds = lines.map(() => 'text')
+// A delimiter only when any whitespace may follow it: GitHub might start or end front matter on it, the scan does not.
+const isLooseDelimiter = line => LOOSE_DELIMITER.test(line) && !FRONT_MATTER_CLOSER.test(line)
+
+// Which fence each line of fenced code belongs to (not its opener or closer), and whether the file is plain. Fences
+// open and close at column 0 only; a closer is the opener's character, as long, then only spaces or tabs, as in
+// CommonMark. No fence opens in front matter. `plain` is false when anything might make a renderer read a fence
+// differently: markup in the text or in front matter (GitHub renders front matter it cannot parse as Markdown), an
+// indented fence mark anywhere, front matter GitHub might end later (it may take only a bare `---`) or a delimiter
+// it might take that the scan does not, or a BOM or a lone CR (`unsettled`: cmark strips a BOM, which can move a
+// fence to column 0, and ends a line at a CR, where the scan does not).
+function layout(lines, unsettled) {
   const fenceIds = []
-  let plain = !hasBom
+  let plain = !unsettled
   let fence = null
   let fences = 0
-  let from = 0
-  if (lines[0] === '---') {
-    const end = lines.findIndex((line, index) => index > 0 && FRONT_MATTER_FENCES.includes(line))
-    if (end !== -1) {
-      kinds.fill('front', 0, end + 1)
-      plain &&= !lines.slice(0, end + 1).some(unsettlesFences)
-      from = end + 1
-    }
+  let frontEnd = -1
+  if (FRONT_MATTER_OPENER.test(lines[0])) {
+    frontEnd = lines.findIndex((line, index) => index > 0 && FRONT_MATTER_CLOSER.test(line))
+    if (frontEnd !== -1 && lines[frontEnd] !== '---') plain = false
   }
-  for (let index = from; index < lines.length; index++) {
-    const line = lines[index]
-    if (fence) {
-      kinds[index] = 'fence'
-      fenceIds[index] = fences
-      if (plain && isIndentedFence(line)) plain = false
+  for (const [index, line] of lines.entries()) {
+    if (!plain) break
+    if (isLooseDelimiter(line)) plain = false
+    if (index <= frontEnd) {
+      if (unsettlesFences(line)) plain = false
+    } else if (fence) {
+      if (isIndentedFence(line)) plain = false
       if (fence.closes.test(line)) fence = null
-      continue
-    }
-    const opener = /^(?:(`{3,})[^`]*|(~{3,})[^]*)$/.exec(line)
-    if (opener) {
-      const marks = opener[1] ?? opener[2]
-      kinds[index] = 'fence'
-      fenceIds[index] = ++fences
-      fence = { closes: new RegExp(`^${marks[0]}{${marks.length},}\\s*$`) }
-    } else if (plain && unsettlesFences(line)) {
-      plain = false
+      else fenceIds[index] = fences
+    } else {
+      const opener = FENCE_OPENER.exec(line)
+      if (opener) {
+        const marks = opener[1] ?? opener[2]
+        fences += 1
+        fence = { closes: new RegExp(`^${marks[0]}{${marks.length},}[ \\t]*$`) }
+      } else if (unsettlesFences(line)) {
+        plain = false
+      }
     }
   }
-  return { kinds, fenceIds, plain }
+  return { fenceIds, plain }
 }
 
 // HTML comments: GitHub hides them, the agent reads them. Each is reported at the line that opens it, with the
 // lines it spans, through the one holding `-->`, as its text. Only a comment wholly inside one fenced block of a
-// plain file is let go; every other comment is flagged, inline code included.
-function* htmlComments(lines, hasBom) {
-  const { kinds, fenceIds, plain } = layout(lines, hasBom)
-  const letGo = (start, end) => plain && kinds[start] === 'fence' && kinds[end] === 'fence' && fenceIds[start] === fenceIds[end]
+// plain file is let go; every other comment is flagged, inline code and a fence opener's info string included.
+function* htmlComments(lines, unsettled) {
+  const { fenceIds, plain } = layout(lines, unsettled)
+  const letGo = (start, end) => plain && fenceIds[start] !== undefined && fenceIds[start] === fenceIds[end]
   let openFrom = null
   for (const [index, line] of lines.entries()) {
     let position = 0
@@ -198,7 +205,7 @@ function isProgram(data) {
   return false
 }
 
-function* textFindings(path, lines, fullText, hasBom) {
+function* textFindings(path, lines, fullText, unsettled) {
   for (const [index, line] of lines.entries()) {
     if (hasInvisible(line)) yield { rule: 'hidden-text', index, text: line }
     for (const [rule, patterns] of LINE_RULES) {
@@ -206,7 +213,7 @@ function* textFindings(path, lines, fullText, hasBom) {
     }
   }
   if (/\.md$/i.test(path)) {
-    for (const comment of htmlComments(lines, hasBom)) yield { rule: 'hidden-text', ...comment }
+    for (const comment of htmlComments(lines, unsettled)) yield { rule: 'hidden-text', ...comment }
   }
   if (path.split('/').pop() === 'package.json') yield* installHooks(lines, fullText)
 }
@@ -229,7 +236,9 @@ export function scan(folder) {
     const text = decoded.replace(/^\ufeff/, '')
     // A CR before a line feed ends a line; one with no line feed after it, at the end of the file, is hidden text.
     const lines = text.split('\n').map((line, index, all) => (index < all.length - 1 ? line.replace(/\r$/, '') : line))
-    for (const { rule, index, text: shown } of textFindings(path, lines, text, decoded.includes('\ufeff'))) {
+    // A BOM anywhere, or a CR that no line feed follows: a renderer reads this file's lines unlike the scan.
+    const unsettled = /\ufeff|\r(?!\n)/.test(decoded)
+    for (const { rule, index, text: shown } of textFindings(path, lines, text, unsettled)) {
       const id = `${rule} ${path} ${hashOf(shown)}`
       if (!found.has(id)) found.set(id, { id, rule, where: `${path}:${index + 1}`, text: shown })
     }

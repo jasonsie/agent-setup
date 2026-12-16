@@ -16,6 +16,11 @@ function folderWith(t, files) {
 }
 
 const rulesIn = (t, files) => scan(folderWith(t, files)).map(finding => finding.rule)
+// Where each hidden-text finding sits, so a test names the comment it means.
+const hiddenAt = (t, files) => scan(folderWith(t, files)).filter(finding => finding.rule === 'hidden-text').map(finding => finding.where)
+// Whether the comment holding `evil` is itself a hidden-text finding, not some other finding on another line.
+const flagsEvil = (t, text, path = 'a.md') =>
+  scan(folderWith(t, { [path]: text })).some(finding => finding.rule === 'hidden-text' && finding.text.includes('evil'))
 
 const textRuleCases = {
   'download-run': {
@@ -337,4 +342,55 @@ test('hidden-text: a fence a renderer reads differently makes the file not plain
     assert.ok(scan(folderWith(t, { 'a.md': text })).some(finding => finding.text.includes('evil')), what)
   }
   assert.deepEqual(rulesIn(t, { 'a.md': '```\n<!-- ok -->\n```\n' }), [])
+})
+
+// R22b: CommonMark ends a fence only on spaces or tabs after the closer.
+const ODD_SPACES = [
+  '\u00a0', '\u1680', ...Array.from({ length: 11 }, (_, offset) => String.fromCodePoint(0x2000 + offset)),
+  '\u2028', '\u2029', '\u202f', '\u205f', '\u3000', '\v', '\f',
+]
+
+test('hidden-text: a closer followed by whitespace other than spaces or tabs does not end a fence', t => {
+  for (const space of ODD_SPACES) {
+    const hex = space.codePointAt(0).toString(16).padStart(4, '0')
+    assert.ok(flagsEvil(t, `\`\`\`\n\`\`\`${space}\n\`\`\`\n<!-- evil -->\n\`\`\`\n`), `backticks, U+${hex}`)
+  }
+  assert.ok(flagsEvil(t, '~~~\n~~~\u3000\n~~~\n<!-- evil -->\n~~~\n'), 'tildes, U+3000')
+  assert.deepEqual(rulesIn(t, { 'a.md': '```\ncode\n``` \t\n```\n<!-- ok -->\n```\n' }), [])
+  // Only spaces or tabs may follow a line's one whole comment, or the file is not plain.
+  assert.ok(flagsEvil(t, '<!-- a -->\u00a0\n```\n<!-- evil -->\n```\n'), 'a whole comment, then U+00a0')
+})
+
+// Front matter that pandoc reads, with spaces or tabs after a delimiter, and CRLF ends: `~~~: y` is a YAML key.
+const frontMatterHides = {
+  'an opener with a trailing space': '--- \ntitle: x\n~~~: y\n---\n<!-- evil -->\n~~~\n',
+  'an opener with a trailing tab, CRLF ends': '---\t\r\ntitle: x\r\n~~~: y\r\n---\r\n<!-- evil -->\r\n~~~\r\n',
+  'a closer of dots and a trailing space': '---\n~~~: y\n... \n<!-- evil -->\n~~~\n',
+  'a closer with a trailing tab': '---\n~~~: y\n---\t\n<!-- evil -->\n~~~\n',
+}
+
+test('hidden-text: a front-matter delimiter may carry trailing spaces or tabs', t => {
+  for (const [what, text] of Object.entries(frontMatterHides)) assert.ok(flagsEvil(t, text), what)
+  assert.deepEqual(rulesIn(t, { 'a.md': '--- \nname: a\n---\n```\n<!-- fenced -->\n```\n' }), [])
+})
+
+test('hidden-text: front matter GitHub might end or start elsewhere makes the file not plain', t => {
+  // GitHub may end front matter only on a bare `---`, reading on past `...` or `--- ` and hiding the comment.
+  assert.ok(flagsEvil(t, '---\ntitle: x\n...\n~~~: y\n---\n<!-- evil -->\n~~~\n'), 'a closer of dots')
+  assert.ok(flagsEvil(t, '---\ntitle: x\n--- \n~~~: y\n---\n<!-- evil -->\n~~~\n'), 'a closer with a trailing space')
+  // A reader that trims any whitespace takes these lines for delimiters.
+  assert.ok(flagsEvil(t, '---\v\n~~~: y\n---\n<!-- evil -->\n~~~\n'), 'an opener and a vertical tab')
+  assert.ok(flagsEvil(t, '---\n~~~: y\n---\f\n<!-- evil -->\n~~~\n'), 'a closer and a form feed')
+})
+
+test('hidden-text: a carriage return with no line feed after it makes the file not plain', t => {
+  assert.ok(flagsEvil(t, '```\nx\r```\n<!-- evil -->\n```\n'), 'a closer after a lone CR')
+  assert.ok(flagsEvil(t, 'a\rb\n```\n<!-- evil -->\n```\n'), 'a lone CR anywhere')
+  assert.deepEqual(rulesIn(t, { 'a.md': '```\r\n<!-- ok -->\r\n```\r\n' }), [])
+})
+
+test('hidden-text: a comment in a fence opener is flagged, not the fenced one after it', t => {
+  assert.deepEqual(hiddenAt(t, { 'a.md': '```js <!-- evil -->\n<!-- ok -->\n```\n' }), ['a.md:1'])
+  assert.ok(flagsEvil(t, '~~~ <!-- evil -->\ncode\n~~~\n'), 'a tilde opener')
+  assert.ok(flagsEvil(t, '```js <!--\nevil -->\n```\n'), 'a comment from the opener into the code')
 })
