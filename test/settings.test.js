@@ -216,3 +216,57 @@ test('holds: extra fields are fine, other values are not', () => {
   assert.equal(holds({ args: ['-y', 'x', 'extra'] }, { args: ['-y', 'x'] }), false)
   assert.equal(holds({ n: 1 }, { n: '1' }), false)
 })
+
+const WITH_PROJECTS = `model = "old"
+approval_policy = "never"
+
+[tui]
+theme = "dark"
+
+[projects."/a/é b:c~d@e"]
+trust_level = "trusted"
+
+[projects.'/lit/eral']
+trust_level = "trusted"
+`
+
+test('toml: headers with quoted keys end the section above them', () => {
+  const out = editKeys(WITH_PROJECTS, 'toml', [{ at: ['sandbox_mode'], value: 'workspace-write' }])
+  assert.equal(out, WITH_PROJECTS.replace('approval_policy = "never"\n', 'approval_policy = "never"\nsandbox_mode = "workspace-write"\n'))
+  const tui = editKeys(WITH_PROJECTS, 'toml', [{ at: ['tui', 'notifications'], value: true }])
+  assert.equal(tui, WITH_PROJECTS.replace('theme = "dark"\n', 'theme = "dark"\nnotifications = true\n'))
+})
+
+test('toml: the codex batch succeeds on a file with a projects table', () => {
+  const out = editKeys(WITH_PROJECTS, 'toml', [
+    { at: ['approval_policy'], value: 'on-request' },
+    { at: ['sandbox_mode'], value: 'workspace-write' },
+    { at: ['model'], value: 'gpt-6-luna' },
+    { at: ['model_reasoning_effort'], value: 'xhigh' },
+  ])
+  const parsed = readKeys(out, 'toml')
+  assert.equal(parsed.model, 'gpt-6-luna')
+  assert.equal(parsed.model_reasoning_effort, 'xhigh')
+  assert.equal(out.slice(out.indexOf('[tui]')), WITH_PROJECTS.slice(WITH_PROJECTS.indexOf('[tui]')))
+})
+
+test('toml: setting and removing a table above a projects table leaves it alone', () => {
+  const text = 'a = 1\n\n[mcp_servers.context7]\ncommand = "old"\n\n[projects."/x/y"]\ntrust_level = "trusted"\n'
+  const set = editKeys(text, 'toml', [{ at: ['mcp_servers', 'context7'], value: CONTEXT7 }])
+  assert.deepEqual(plain(readKeys(set, 'toml').projects['/x/y']), { trust_level: 'trusted' })
+  assert.ok(set.includes('[projects."/x/y"]\ntrust_level = "trusted"\n'))
+  assert.equal(
+    editKeys(text, 'toml', [{ at: ['mcp_servers', 'context7'], remove: true }]),
+    'a = 1\n\n[projects."/x/y"]\ntrust_level = "trusted"\n',
+  )
+})
+
+test('toml: a comment that introduces the next table survives a set and a remove', () => {
+  const text = 'a = 1\n\n[mcp_servers.context7]\ncommand = "old"\n\n# my tui prefs\n[tui]\ntheme = "dark"\n'
+  const set = editKeys(text, 'toml', [{ at: ['mcp_servers', 'context7'], value: CONTEXT7 }])
+  assert.ok(set.includes('# my tui prefs\n[tui]\ntheme = "dark"\n'))
+  assert.equal(
+    editKeys(text, 'toml', [{ at: ['mcp_servers', 'context7'], remove: true }]),
+    'a = 1\n\n# my tui prefs\n[tui]\ntheme = "dark"\n',
+  )
+})

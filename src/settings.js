@@ -6,7 +6,8 @@ export class Unreadable extends Error {
 }
 
 const BARE_KEY = /^[A-Za-z0-9_-]+$/
-const TABLE_HEADER = /^\s*\[\[?\s*[\w.\s"'-]+\]\]?\s*(#.*)?$/
+const KEY_SEGMENT = String.raw`(?:[A-Za-z0-9_-]+|"(?:[^"\\\n]|\\.)*"|'[^'\n]*')`
+const TABLE_HEADER = new RegExp(String.raw`^\s*\[\[?\s*${KEY_SEGMENT}(?:\s*\.\s*${KEY_SEGMENT})*\s*\]\]?\s*(#.*)?$`)
 
 const oneLine = (message) => message.split('\n')[0]
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -267,12 +268,20 @@ function setTable(lines, at, entries) {
 }
 
 function withoutTable(lines, table) {
-  const section = sectionOf(lines, startsInsideString(lines), table)
+  const inside = startsInsideString(lines)
+  const section = sectionOf(lines, inside, table)
   if (!section) return lines
+  // The range ends after the table's last content line and the blanks after it; comments there belong to the next table.
+  let end = section.start
+  for (let i = section.start; i < section.end; i += 1) {
+    const text = lines[i].trim()
+    if (inside[i] || (text !== '' && !text.startsWith('#'))) end = i + 1
+  }
+  while (end < section.end && lines[end].trim() === '') end += 1
   let from = section.start - 1
   // The blank line that separated the table from what precedes it goes too, when nothing follows.
-  if (section.end === lines.length && from > 0 && lines[from - 1].trim() === '') from -= 1
-  return [...lines.slice(0, from), ...lines.slice(section.end)]
+  if (end === lines.length && from > 0 && lines[from - 1].trim() === '') from -= 1
+  return [...lines.slice(0, from), ...lines.slice(end)]
 }
 
 function removeAt(lines, at) {
