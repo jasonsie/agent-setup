@@ -78,6 +78,8 @@ const fromCheckout = (device, source, args, bundle, env) =>
 const share = (device) => join(device.home, '.local/share/agent-setup')
 const current = (device) => readlinkSync(join(share(device), 'current'))
 const claudeRules = (device) => readFileSync(join(device.home, '.claude/CLAUDE.md'), 'utf8')
+const stateOf = (device) => JSON.parse(readFileSync(join(device.home, '.local/state/agent-setup/state.json'), 'utf8'))
+const withClaude = (device, claude) => ({ ...device, path: `${claude.bin}:${device.path}` })
 
 async function installed({ rules } = {}) {
   const source = makeSource({ rules })
@@ -153,6 +155,39 @@ test('with CLAUDE_CONFIG_DIR set, a second and third run and an update exit 0', 
   assert.equal(update.code, 0, update.both)
   assert.equal(claudeRules(device), 'rules v2\n')
   assert.deepEqual(claude.calls(), ['mcp add -s user context7 -- echo hi'])
+})
+
+// R39: a `run` change depends on an outside program, so when it fails it is named and left, and the rest goes on.
+test('a server claude fails to add is named, the rest is set up, exit 1, and the next run adds it', async () => {
+  const mcp = { context7: { command: 'echo', args: ['hi'] } }
+  const source = makeSource({ extraConfig: { mcp } })
+  const device = makeDevice()
+  const first = fromCheckout(withClaude(device, fakeClaude({ fails: true })), source, [], await makeBundle(source))
+  assert.equal(first.code, 1, first.both)
+  assert.match(first.out, /cannot: ~\/\.claude\.json - add MCP server context7 for Claude Code: .*failing on purpose/)
+  assert.equal(claudeRules(device), 'rules v1\n')
+  assert.equal(stateOf(device).mcp['claude-code'], undefined)
+  const claude = fakeClaude()
+  const second = agentSetup(withClaude(device, claude), [])
+  assert.equal(second.code, 0, second.both)
+  assert.deepEqual(claude.calls(), ['mcp add -s user context7 -- echo hi'])
+  assert.deepEqual(stateOf(device).mcp['claude-code'].servers, mcp)
+})
+
+test('remove names a server claude fails to remove, removes the rest, keeps its claim, and a later remove ends', async () => {
+  const mcp = { context7: { command: 'echo', args: ['hi'] } }
+  const source = makeSource({ extraConfig: { mcp } })
+  const device = makeDevice()
+  const claude = fakeClaude()
+  assert.equal(fromCheckout(withClaude(device, claude), source, [], await makeBundle(source)).code, 0)
+  const first = agentSetup(withClaude(device, fakeClaude({ fails: true })), ['remove'])
+  assert.equal(first.code, 1, first.both)
+  assert.match(first.out, /cannot: ~\/\.claude\.json - remove MCP server context7 for Claude Code/)
+  assert.ok(!existsSync(join(device.home, '.claude/CLAUDE.md')))
+  assert.deepEqual(stateOf(device).mcp['claude-code'].servers, mcp)
+  const second = agentSetup(withClaude(device, claude), ['remove'])
+  assert.equal(second.code, 0, second.both)
+  assert.deepEqual(claude.calls(), ['mcp add -s user context7 -- echo hi', 'mcp remove -s user context7'])
 })
 
 test('update with a cut-off file exits 1 and keeps the old copy', async () => {

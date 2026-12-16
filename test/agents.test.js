@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { apply } from '../src/apply.js'
-import { planAgents } from '../src/agents.js'
+import { keepEarlierClaims, planAgents } from '../src/agents.js'
 import { plan } from '../src/plan.js'
 import { readKeys } from '../src/settings.js'
 import { fakeClaude, makeDefault, makeDevice, put, snapshot, tempFolder } from './helpers.js'
@@ -270,6 +270,23 @@ test('with claude on PATH a server leaving the default is removed by its command
   apply(part.changes, { home, run: runClaude })
   assert.deepEqual(calls(), ['mcp remove -s user context7'])
   assert.equal(part.state.mcp['claude-code'], undefined)
+})
+
+test('each run change names its agent and server, so a failed one can be traced to its claim', () => {
+  const { home, backups } = makeDevice()
+  const { env } = claudeFor(home)
+  const [add] = planFor(home, backups, withServer(), NONE, env).changes.filter((c) => c.do === 'run')
+  assert.deepEqual(add.server, { app: 'claude-code', name: 'context7' })
+})
+
+test('a server whose command failed keeps the claim it had before the run, or none', () => {
+  const failedOn = (name) => ({ change: { do: 'run', server: { app: 'claude-code', name } } })
+  const earlier = { settings: {}, mcp: { 'claude-code': { path: '.claude.json', servers: { old: CONTEXT7 } } } }
+  const next = { settings: {}, mcp: { 'claude-code': { path: '.claude.json', servers: { context7: CONTEXT7 } } } }
+  assert.deepEqual(keepEarlierClaims(next, earlier, [failedOn('context7'), failedOn('old')]), earlier)
+  assert.deepEqual(keepEarlierClaims(next, null, [failedOn('context7')]), { settings: {}, mcp: {} })
+  assert.deepEqual(keepEarlierClaims({ settings: {}, mcp: {} }, earlier, [failedOn('old')]), earlier)
+  assert.deepEqual(next.mcp['claude-code'].servers, { context7: CONTEXT7 })
 })
 
 test('a changed default for a server we wrote replaces it: remove then add through the command, merged in a file', () => {

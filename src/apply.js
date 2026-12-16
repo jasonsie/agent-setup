@@ -80,15 +80,23 @@ const actions = {
 
   run(change, context) {
     // No fingerprint check: the file a command edits (such as ~/.claude.json) is rewritten by its agent at any time.
-    context.run(change.argv)
+    // The command is an outside program the plan cannot check, so when it fails it is skipped, not undone with the rest.
+    try {
+      context.run(change.argv)
+    } catch (error) {
+      context.failed.push({ change, error })
+      return
+    }
     if (change.undo) context.undoStack.push(() => context.run(change.undo))
   },
 }
 
-// Does every change in order. If one fails, undoes what was done and throws the first error.
+// Does every change in order, and returns the run changes whose command failed, each with its error. If a write,
+// link or remove fails, undoes what was done and throws the first error.
 export function apply(changes, { home, run }) {
   const undoStack = []
-  const context = { home, run, undoStack }
+  const failed = []
+  const context = { home, run, undoStack, failed }
   try {
     for (const change of changes) actions[change.do](change, context)
   } catch (error) {
@@ -103,4 +111,5 @@ export function apply(changes, { home, run }) {
     if (failures.length) error.message += ` (and could not undo: ${failures.join('; ')})`
     throw error
   }
+  return { failed }
 }

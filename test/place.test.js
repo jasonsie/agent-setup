@@ -161,6 +161,23 @@ test('run changes call run(argv), and run(undo) when a later change fails', () =
   assert.ok(!existsSync(join(device.home, 'x')))
 })
 
+// R39: an outside command that fails is named and skipped; the rest of the run goes on.
+test('a run change whose command fails is skipped and returned; the rest is done and nothing is undone', () => {
+  const device = makeDevice()
+  const calls = []
+  const write = { do: 'write', path: join(device.home, 'a.txt'), why: 'a', asks: false, seen: 'absent', data: Buffer.from('a'), mode: 0o644 }
+  const refused = { do: 'run', why: 'add server', asks: false, argv: ['tool', 'add'], undo: ['tool', 'remove'] }
+  const other = { do: 'run', why: 'add other', asks: false, argv: ['tool', 'other'], undo: ['tool', 'remove other'] }
+  const run = (argv) => {
+    calls.push(argv)
+    if (argv[1] === 'add') throw new Error('refused')
+  }
+  const { failed } = apply([write, refused, other], { home: device.home, run })
+  assert.deepEqual(failed.map(({ change, error }) => [change, error.message]), [[refused, 'refused']])
+  assert.deepEqual(calls, [['tool', 'add'], ['tool', 'other']])
+  assert.equal(read(device.home, 'a.txt'), 'a')
+})
+
 test('apply refuses a change that has no seen, and one under a folder that is a link', () => {
   const device = makeDevice()
   const elsewhere = join(device.home, '..', 'elsewhere')

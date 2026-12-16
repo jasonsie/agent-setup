@@ -4,6 +4,7 @@ import { readFileSync, realpathSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { keepEarlierClaims } from '../src/agents.js'
 import { apply } from '../src/apply.js'
 import { approve, checkAll } from '../src/approve.js'
 import { alteredPlugins, build, fetchBundle, readBuild } from '../src/bundle.js'
@@ -36,6 +37,11 @@ function runCommand([program, ...args]) {
 }
 
 const shown = (path) => (path.startsWith(home + sep) ? `~/${relative(home, path)}` : path)
+
+// A command that failed during apply is left, as a path the plan could not do is.
+function showFailed(failed) {
+  for (const { change, error } of failed) say(`cannot: ${shown(change.path)} - ${change.why}: ${error.message}`)
+}
 
 function show({ changes, left, warnings }) {
   for (const change of changes) {
@@ -116,21 +122,25 @@ async function setUp(words) {
     for (const { path, why } of install.left) say(`cannot: ${shown(path)} - ${why}`)
     if (install.left.length > 0) code = 1
   }
+  let failed
   try {
-    apply(result.changes, { home, run: runCommand })
+    ({ failed } = apply(result.changes, { home, run: runCommand }))
   } catch (error) {
     install?.undo()
     complain(`stopped, nothing changed: ${error.message}`)
     return 1
   }
+  showFailed(failed)
+  if (failed.length > 0) code = 1
+  const next = keepEarlierClaims(result.next, state, failed)
   try {
-    if (!state || JSON.stringify(state) !== JSON.stringify(result.next)) saveState(home, result.next)
+    if (!state || JSON.stringify(state) !== JSON.stringify(next)) saveState(home, next)
   } catch (error) {
     complain(`the changes are made, but state.json was not saved: ${error.message}`)
     code = 1
   }
   install?.done()
-  say(result.changes.length === 0 ? 'nothing to do' : `done: ${result.changes.length} change(s)`)
+  say(result.changes.length === 0 ? 'nothing to do' : `done: ${result.changes.length - failed.length} change(s)`)
   if (install && install.left.length === 0) hintForPath()
   return code
 }
@@ -141,17 +151,19 @@ async function remove() {
     complain(`${why}, so nothing is written`)
     return 1
   }
-  const { result } = planFor(null)
+  const { state, result } = planFor(null)
   show(result)
   if (result.changes.some((change) => change.asks) && process.stdin.isTTY && !(await waitForEnter())) return 1
+  let failed
   try {
-    apply(result.changes, { home, run: runCommand })
+    ({ failed } = apply(result.changes, { home, run: runCommand }))
   } catch (error) {
     complain(`stopped, nothing changed: ${error.message}`)
     return 1
   }
-  if (result.left.length > 0) {
-    saveState(home, result.next)
+  showFailed(failed)
+  if (result.left.length > 0 || failed.length > 0) {
+    saveState(home, keepEarlierClaims(result.next, state, failed))
     complain('some paths were left, so agent-setup stays installed: fix them and run remove again')
     return 1
   }

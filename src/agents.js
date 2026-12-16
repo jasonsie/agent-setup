@@ -52,7 +52,7 @@ const serverArgv = (claude, name, { command, args }) => [claude, 'mcp', 'add', '
 const removeArgv = (claude, name) => [claude, 'mcp', 'remove', '-s', 'user', name]
 
 // The two ways to change a server: a text edit in the agent's file, or a run of its own command.
-function serverOps({ key, claude, live, path, app }) {
+function serverOps({ id, key, claude, live, path, app }) {
   if (!claude) {
     return {
       add: (name, entry) => ({ edits: [{ at: [key, name], value: entry }] }),
@@ -60,7 +60,9 @@ function serverOps({ key, claude, live, path, app }) {
       remove: (name) => ({ edits: [{ at: [key, name], remove: true }] }),
     }
   }
-  const run = (what, name, argv, undo) => ({ do: 'run', path, why: `${what} MCP server ${name} for ${app.name}`, asks: false, argv, undo })
+  const run = (what, name, argv, undo) => ({
+    do: 'run', path, why: `${what} MCP server ${name} for ${app.name}`, asks: false, argv, undo, server: { app: id, name },
+  })
   const add = (name, entry) => run('add', name, serverArgv(claude, name, entry), removeArgv(claude, name))
   const remove = (name, was) => run('remove', name, removeArgv(claude, name), serverArgv(claude, name, was))
   return {
@@ -80,10 +82,10 @@ function stillOurs(live, mine) {
   ))
 }
 
-function planServers({ app, live, wanted, claimed, path, claude }) {
+function planServers({ id, app, live, wanted, claimed, path, claude }) {
   const result = { edits: [], runs: [], left: [], warnings: [], servers: {} }
   const found = isObject(live[app.mcp.key]) ? live[app.mcp.key] : {}
-  const ops = serverOps({ key: app.mcp.key, claude, live: found, path, app })
+  const ops = serverOps({ id, key: app.mcp.key, claude, live: found, path, app })
   const apply = ({ edits = [], runs = [] }) => {
     result.edits.push(...edits)
     result.runs.push(...runs)
@@ -110,13 +112,29 @@ function planServers({ app, live, wanted, claimed, path, claude }) {
   return result
 }
 
+// A server whose command failed keeps the claim it had before this run, or none: the state never claims what
+// failed, and the next run tries again.
+export function keepEarlierClaims(next, earlier, failed) {
+  const mcp = structuredClone(next.mcp)
+  for (const { change: { server } } of failed) {
+    if (!server) continue
+    const before = earlier?.mcp?.[server.app]?.servers?.[server.name]
+    const entry = mcp[server.app] ?? { path: APPS[server.app].mcp.path, servers: {} }
+    if (before === undefined) delete entry.servers[server.name]
+    else entry.servers[server.name] = before
+    if (Object.keys(entry.servers).length) mcp[server.app] = entry
+    else delete mcp[server.app]
+  }
+  return { ...next, mcp }
+}
+
 function serversSection(id, app, path, wanted, state, claude) {
   return {
     id,
     idle: !Object.keys(wanted?.mcp ?? {}).length && !state.mcp[id],
     plan(live) {
       const claimed = state.mcp[id]?.servers ?? {}
-      const result = planServers({ app, live, wanted: wanted?.mcp ?? {}, claimed, path, claude })
+      const result = planServers({ id, app, live, wanted: wanted?.mcp ?? {}, claimed, path, claude })
       const entry = Object.keys(result.servers).length ? { path: app.mcp.path, servers: result.servers } : undefined
       return { id, kind: 'MCP servers', ...result, mcp: entry }
     },
