@@ -103,6 +103,13 @@ test('a file with a NUL byte is a binary-file finding and its text is not read',
   assert.deepEqual(rulesIn(t, { 'data.bin': Buffer.from('git commit --no-verify\0') }), ['binary-file'])
 })
 
+// Review M4: copies of a plugin leave .DS_Store files and __pycache__ folders out, but the scan still reads them, so
+// your own plugins are scanned as they are in the repo.
+test('the scan reads .DS_Store files and __pycache__ folders too', t => {
+  const found = scan(folderWith(t, { '.DS_Store': 'rm -rf /\n', 'scripts/__pycache__/run.cpython-312.pyc': 'rm -rf ~\n' }))
+  assert.deepEqual(found.map(finding => finding.where), ['.DS_Store:1', 'scripts/__pycache__/run.cpython-312.pyc:1'])
+})
+
 test('findings come in file then line order', t => {
   const found = scan(folderWith(t, { 'b.md': 'rm -rf /\n', 'a.md': 'ok\nrm -rf /\n' }))
   assert.deepEqual(found.map(finding => finding.where), ['a.md:2', 'b.md:1'])
