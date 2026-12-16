@@ -28,7 +28,7 @@ test/                 node:test, one file per area
 - `plan()` compares the default with the device and returns changes; `apply()` makes them. Keep that split.
 - Never write through a link. Touch only paths the default names. Back up what is replaced and was not ours.
 - No macOS home-folder or Homebrew path, and no secret, in any tracked file. Write `~` paths. `test/repo.test.js` fails on one.
-- Commits stay under 300 changed lines, one concern each. Subject `type(scope): outcome`, 72 characters or fewer. Then the trailers `Why:`, `Scope:` and `Verified:`, with no blank line between them. A hook checks this: fix the cause, never bypass it.
+- Commits stay under 300 changed lines, one concern each. Subject `type(scope): outcome`, 72 characters or fewer. Then the trailers `Why:`, `Scope:` and `Verified:`, with no blank line between them. The owner's commit hook checks this, where it is installed: fix the cause, never bypass it.
 - Never create or push to the public repo, tag, or release by hand. CI releases.
 
 ## Plugin reasons belong to the owner
