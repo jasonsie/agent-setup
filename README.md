@@ -117,7 +117,7 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `cathryn-diagram-design` | 1 | none | editorial diagrams and charts from a description |
 | `tt-a1i-archify` | 2 | none | architecture diagrams traced from a repo's code |
 
-The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. An addy-pattern-dev skill gets its framework as prefix, unless its name starts with it already.
+The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. A skill from `addy-pattern-dev` gets its framework as its prefix, unless its name starts with it already.
 
 Skills are links to one copy on the device. Rules, settings and app files are real files.
 
