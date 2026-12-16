@@ -242,9 +242,10 @@ function continues(line) {
 function* commands(lines) {
   for (let index = 0; index < lines.length; index++) {
     const start = index
-    let text = lines[index]
-    while (continues(lines[index]) && index + 1 < lines.length) text = text.slice(0, -1) + lines[++index]
-    yield { start, end: index, text }
+    const parts = []
+    while (continues(lines[index]) && index + 1 < lines.length) parts.push(lines[index++].slice(0, -1))
+    parts.push(lines[index])
+    yield { start, end: index, text: parts.join('') }
   }
 }
 
