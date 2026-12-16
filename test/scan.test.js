@@ -391,10 +391,15 @@ test('hidden-text: a comment in a fence opener is flagged, not the fenced one af
   assert.ok(flagsEvil(t, '```js <!--\nevil -->\n```\n'), 'a comment from the opener into the code')
 })
 
-// R22b: every extension GitHub renders as Markdown, in any case.
-const MARKDOWN_PATHS = ['a.Md', 'a.markdown', 'a.MDOWN', 'a.mdwn', 'a.mkd', 'a.mkdn', 'a.mkdown', 'a.mdtext', 'a.mdtxt', 'a.livemd', 'a.ronn', 'a.workbook']
+// R22b, R22c: every file GitHub renders as Markdown, by extension or by the name `contents.lr`, in any case. Each path
+// gets its own folder: `a.mdx` and `a.MDX` would be one file on a case-insensitive disk.
+const MARKDOWN_PATHS = [
+  'a.Md', 'a.markdown', 'a.MDOWN', 'a.mdwn', 'a.mkd', 'a.mkdn', 'a.mkdown', 'a.mdtext', 'a.mdtxt', 'a.livemd', 'a.ronn',
+  'a.workbook', 'a.mdx', 'a.MDX', 'a.litcoffee', 'a.scd', 'contents.lr', 'sub/Contents.LR',
+]
 
 test('hidden-text: a comment is flagged in every file GitHub renders as Markdown', t => {
-  for (const path of MARKDOWN_PATHS) assert.ok(flagsEvil(t, '<!-- evil -->\n', path), path)
+  assert.deepEqual(MARKDOWN_PATHS.filter(path => !flagsEvil(t, '<!-- evil -->\n', path)), [])
   assert.deepEqual(rulesIn(t, { 'a.txt': '<!-- fine -->\n', 'a.markdown.bak': '<!-- fine -->\n' }), [])
+  assert.deepEqual(rulesIn(t, { 'a.lr': '<!-- fine -->\n', 'notcontents.lr': '<!-- fine -->\n' }), [])
 })

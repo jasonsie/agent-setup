@@ -74,8 +74,9 @@ function inEmoji(line, at) {
 
 const hasInvisible = line => [...line.matchAll(INVISIBLE)].some(found => !inEmoji(line, found.index))
 
-// The extensions GitHub renders as Markdown, in any case.
-const MARKDOWN = /\.(?:md|markdown|mdown|mdwn|mkd|mkdn|mkdown|mdtext|mdtxt|livemd|ronn|workbook)$/i
+// The files GitHub renders as Markdown, in any case: by extension, or by the whole name `contents.lr`. `.scd` is also
+// SuperCollider's, so its files are read too.
+const MARKDOWN = /(?:\.(?:md|markdown|mdown|mdwn|mkd|mkdn|mkdown|mdtext|mdtxt|livemd|ronn|workbook|mdx|litcoffee|scd)|(?:^|\/)contents\.lr)$/i
 
 // Indentation and container marks (quote, list item) before a line's content.
 const CONTAINER_PREFIX = /^(?:[ \t]|>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t]))*/
