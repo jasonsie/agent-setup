@@ -16,16 +16,81 @@
   "plugins": {
     "house-style": {},
     "tutor": {"needs": ["house-style"]},
-    "onboard": {},
-    "mattpocock-skills": {"source": "github:sieener/skill", "tag": "mattpocock-skills--v1.3.2-sieener.3"},
-    "diagram-design": {"source": "github:sieener/diagram-design", "tag": "diagram-design--v2.6.262-sieener.1"},
-    "archify": {"source": "github:sieener/archify", "tag": "archify--v3.3.5-sieener.2"},
+    "onboard": {
+      "accepted": {
+        "hidden-text facts.py 8805cc1a422ed5ea3068ba4b7323acce": "strips a byte-order mark from a file's first line"
+      }
+    },
+    "mattpocock-skills": {
+      "source": "github:sieener/skill",
+      "tag": "mattpocock-skills--v1.3.2-sieener.3",
+      "commit": "8b151e4a4d865ec16e11da78c774885884b5cb34",
+      "checksum": "sha256-tree:f0ac48572607b701e878a8942041233686191d0ec45db50231aebc87e598963b",
+      "accepted": {
+        "skips-safety matt-setup-pre-commit/SKILL.md 8d1899ebea7a4363d0b567ae4a2a2a71": "says --no-verify is not the fix"
+      }
+    },
+    "diagram-design": {
+      "source": "github:sieener/diagram-design",
+      "tag": "diagram-design--v2.6.262-sieener.1",
+      "commit": "4a32b9fa83a4a448eb7aa1111b4551a445d12387",
+      "checksum": "sha256-tree:439402d3a4db3f51694d9d18fe9825be9d1f465dfd6e9bf6e947694e78e5f603",
+      "accepted": {
+        "hidden-text diagram-design/references/export.md a9dffc1b3822c82a08f76ed29766bfc4": "rules for XML comments, in inline code",
+        "hidden-text diagram-design/references/export.md 51db64e58b240a41dab01224a2672f9a": "a placeholder comment in an SVG example",
+        "hidden-text diagram-design/references/export.md 0e4ab62c3f35d0ca3e5051b7ff424aed": "a comment opener in a Python string, in a code example",
+        "hidden-text diagram-design/references/export.md 184d8f0d6d127c9869048f81ab979cbb": "a comment opener in a Python string, in a code example",
+        "hidden-text diagram-design/references/presets/blueprint.md b9362cc50f868f8569a3e4004100dcd4": "a preset's name, dates and notes",
+        "hidden-text diagram-design/references/presets/graphite.md 6f2f7e0a01aca79d898c631a23c4085d": "a preset's name, dates and notes",
+        "hidden-text diagram-design/references/presets/mono-print.md c7c7b32c6b28c80b78dfe9ac8aaab91b": "a preset's name, dates and notes",
+        "hidden-text diagram-design/references/profiles.md b8d9e1e9630adb30aaddcac5ef512f91": "an example profile header, in a code block",
+        "hidden-text diagram-design/references/profiles.md 450ba37fd08feb124a2079e67cc4432b": "names the profile header, in inline code"
+      }
+    },
+    "archify": {
+      "source": "github:sieener/archify",
+      "tag": "archify--v3.3.5-sieener.2",
+      "commit": "95c2f08cc209680aca1685fa45e249a6faf2bd02",
+      "checksum": "sha256-tree:04b966ec48853ca431734eb09b88e095af1710dcbe17299e70664ef3c7b18773",
+      "accepted": {
+        "secrets-path archify/explainer/sources.mjs e91bb7abd14fa130c0e64126eb50019b": "secret file names the explainer refuses to read",
+        "hidden-text archify/explainer/vendor/pele/chunks/EJ5KOXYD.js 67df3b61eaa9deca92d5e94dca479f32": "a vendored YAML parser's escape table (pele, MIT)",
+        "hidden-text archify/modules/code-analysis/test/task.test.mjs 0317ef7cda6a449719c5d4703f0abb06": "a test adds a byte-order mark on purpose",
+        "hidden-text archify/modules/code-analysis/test/task.test.mjs 8567896a7cb1acffe9f9d27ee1693969": "a test adds a byte-order mark on purpose",
+        "hidden-text archify/modules/code-analysis/vendor/deps.cjs 5c154eb39dc69bee1e262babdb865aa5": "a soft hyphen in a vendored entity table",
+        "hidden-text archify/modules/code-analysis/vendor/deps.cjs 7ed2e09cbc8f076417258abd9856ac8c": "a control character in a vendored XML parser",
+        "hidden-text archify/modules/code-analysis/vendor/typescript.cjs aff269a8da0d7d82c75bd5b6e0059d30": "TypeScript's own escape table, vendored",
+        "hidden-text archify/references/pr-review.md ff96a7acc69a806ac7d6535d5cd86933": "names the PR body's marker block, in inline code",
+        "hidden-text archify-pr/references/pr-workflow.md 9afa19ac28b07228dcf9ad9fc6925a10": "names the PR body's marker block, in inline code"
+      }
+    },
     "superpowers": {
       "source": "github:sieener/superpowers",
       "tag": "superpowers--v7.1.0-sieener.1",
-      "agents": ["codex", "pi", "antigravity"]
+      "agents": ["codex", "pi", "antigravity"],
+      "commit": "d1d757f195309de22ffa0a46ca9df5d88c811ff4",
+      "checksum": "sha256-tree:37bcd88dc8637b25e85d7e9a438b95f63e60522c8351b85f53ab3277d52c3330",
+      "accepted": {
+        "hidden-text obra-brainstorming/visual-companion.md 99f20cf6bd740c32a009d20d7fa98b07": "a placeholder comment in an HTML example",
+        "hidden-text obra-brainstorming/visual-companion.md 8aba816b0b2d027245e3333327a78bea": "a placeholder comment in an HTML example",
+        "hidden-text obra-brainstorming/visual-companion.md 42c20e876de0004484d5ca2d0448d6af": "a placeholder comment in an HTML example",
+        "hidden-text obra-brainstorming/visual-companion.md d6712c0d543c194b03e41bcb09f5ec5f": "a placeholder comment in an HTML example",
+        "hidden-text obra-brainstorming/visual-companion.md 0ad5b2a8ecc2659281c452edb7d3ffe5": "a placeholder comment in an HTML example",
+        "hidden-text obra-brainstorming/visual-companion.md fd801599e69bd82627beaadd7b79740e": "a placeholder comment in an HTML example",
+        "secrets-path obra-systematic-debugging/SKILL.md c997df8cc72035a80963fbb5478a961d": "a debugging example's log label; reads no secret",
+        "secrets-path obra-systematic-debugging/SKILL.md 14e6321c3f4a13129ccd08d35a57146a": "a debugging example lists keychains; reads no secret"
+      }
     },
-    "agent-skills": {"source": "github:sieener/agent-skills", "tag": "agent-skills--v0.6.19-sieener.3"},
-    "pattern-dev": {"source": "github:sieener/pattern-dev", "tag": "pattern-dev--v1.0.0-sieener.1"}
+    "agent-skills": {
+      "source": "github:sieener/agent-skills",
+      "tag": "agent-skills--v0.6.19-sieener.3",
+      "commit": "7cde13465964877aa2cb23ddfef27d0553b04d69",
+      "checksum": "sha256-tree:0f1ecff0bd2600515a49d8d603e6d4553edba1c1ed55fa840869cf1669004379",
+      "accepted": {
+        "skips-safety addy-constraint-driven-development/SKILL.md 7e1b6142e38870d256d60f6b5ee5a9e7": "lists passing --no-verify as a warning sign",
+        "hidden-text addy-source-driven-development/SKILL.md 76cbe51589968716b06e7bd5ceb988ec": "upstream's note: injection examples are described, not quoted"
+      }
+    },
+    "pattern-dev": {"source": "github:sieener/pattern-dev", "tag": "pattern-dev--v1.0.0-sieener.1", "commit": "c0bb6820690a4c33ddaf6f8ee25457a57d480f5e", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"}
   }
 }
