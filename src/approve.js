@@ -79,12 +79,20 @@ function listedFolders(item) {
   })
 }
 
+// The skill folders right inside `folder`. A skill folder or SKILL.md that is a link is refused, as copyKept refuses
+// any link, not dropped without a word.
 function skillsIn(root, folder) {
-  return readdirSync(folder, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() || entry.isSymbolicLink())
-    .map(entry => join(folder, entry.name))
-    .sort()
-    .filter(skill => isRealFile(join(skill, 'SKILL.md')) && !throughLink(root, join(skill, 'SKILL.md')))
+  const skills = []
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
+    const skill = join(folder, entry.name)
+    const file = join(skill, 'SKILL.md')
+    if (!existsSync(file)) continue
+    if (entry.isSymbolicLink()) throw new Error(`${relative(root, skill)} is a link`)
+    if (lstatOrNull(file)?.isSymbolicLink()) throw new Error(`${relative(root, file)} is a link`)
+    if (isRealFile(file) && !throughLink(root, file)) skills.push(skill)
+  }
+  return skills.sort()
 }
 
 // A skill is named by its folder; one at the plugin's root, whose folder is a temporary copy, by its frontmatter
@@ -101,8 +109,9 @@ function skillName(item, folder) {
 function skillFolders(item) {
   const folders = []
   const base = join(item, 'skills')
-  if (isRealFolder(base)) folders.push(...skillsIn(base, base))
+  if (isRealFolder(base)) folders.push(...skillsIn(item, base))
   for (const listed of listedFolders(item)) {
+    if (lstatOrNull(join(listed, 'SKILL.md'))?.isSymbolicLink()) throw new Error(`${relative(item, join(listed, 'SKILL.md'))} is a link`)
     const direct = isRealFile(join(listed, 'SKILL.md')) && !throughLink(listed, join(listed, 'SKILL.md'))
     folders.push(...(direct ? [listed] : skillsIn(item, listed)))
   }

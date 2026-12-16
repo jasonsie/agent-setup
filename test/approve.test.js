@@ -135,6 +135,25 @@ test('fetchPlugin refuses a link in a skill, and a link as a licence', async t =
   await refused(t, { 'skills/a/SKILL.md': SKILL('a'), 'LICENSE': { link: 'skills/a/SKILL.md' } }, /LICENSE.*link/)
 })
 
+// Review M5: a skill folder that is a link was dropped without a word; any other link in a skill is refused.
+test('fetchPlugin refuses a skill folder that is a link, and a SKILL.md that is one', async t => {
+  await refused(t, { 'skills/a/SKILL.md': SKILL('a'), 'other/b/SKILL.md': SKILL('b'), 'skills/b': { link: '../other/b' } },
+    /skills\/b is a link/)
+  await refused(t, { 'skills/a/SKILL.md': SKILL('a'), 'docs/c.md': SKILL('c'), 'skills/c/SKILL.md': { link: '../../docs/c.md' } },
+    /skills\/c\/SKILL\.md is a link/)
+  await refused(t, {
+    '.claude-plugin/plugin.json': JSON.stringify({ skills: ['./more'] }),
+    'other/d/SKILL.md': SKILL('d'),
+    'more/d': { link: '../other/d' },
+  }, /more\/d is a link/)
+  await refused(t, {
+    '.claude-plugin/plugin.json': JSON.stringify({ skills: ['./single'] }),
+    'skills/a/SKILL.md': SKILL('a'),
+    'docs/e.md': SKILL('e'),
+    'single/SKILL.md': { link: '../docs/e.md' },
+  }, /single\/SKILL\.md is a link/)
+})
+
 test('a link outside what is kept is ignored', async t => {
   const into = await fetched(t, { 'skills/a/SKILL.md': SKILL('a'), 'docs/x': { link: '/etc/hosts' } })
   assert.deepEqual(treeOf(into), ['a/SKILL.md'])
