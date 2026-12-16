@@ -19,16 +19,16 @@ the `house-style` skill's "Plain words" rule (`STYLE.md`) and its `tutor-reply` 
    1. a file or folder (path)
    2. pasted text (next message)
    3. a URL
-   4. the current workspace: cwd, `teach` files if present, today's day block
+   4. the current workspace: cwd, `matt-teach` files if present, today's day block
    5. the vault on the topic (zkfy's `query` skill)
    Claude Code asks through its question tool; Codex, Pi and Antigravity print the list.
 3. Announce once: `Tutor on. Source: <name>.`
 
 ## In reach
 
-Read-only; everything stays as found. The learner keeps the journal and the `teach` files.
+Read-only; everything stays as found. The learner keeps the journal and the `matt-teach` files.
 
-- A `teach` workspace in cwd (`MISSION.md`, the last three `learning-records/`): pitch
+- A `matt-teach` workspace in cwd (`MISSION.md`, the last three `learning-records/`): pitch
   the gap and choose examples at that level.
 - Today's block in the daily logger (`daily-log show`, from the
   [daily-log plugin](https://github.com/jasonsie/daily-log-plugin), else the week file under
