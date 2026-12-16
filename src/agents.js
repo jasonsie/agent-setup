@@ -120,6 +120,7 @@ function serversSection(id, app, path, wanted, state, claude) {
       const entry = Object.keys(result.servers).length ? { path: app.mcp.path, servers: result.servers } : undefined
       return { id, kind: 'MCP servers', ...result, mcp: entry }
     },
+    created: () => Boolean(state.mcp[id]?.created),
     carry(next) {
       if (state.mcp[id]) next.mcp[id] = state.mcp[id]
     },
@@ -138,6 +139,7 @@ function settingsSection(id, app, path, wanted, state) {
         : undefined
       return { id, kind: 'settings', edits, runs: [], left, warnings: [], settings: entry }
     },
+    created: () => Boolean(state.settings[id]?.created),
     carry(next) {
       if (state.settings[id]) next.settings[id] = state.settings[id]
     },
@@ -185,6 +187,13 @@ function writeReason(planned) {
   return `${[...new Set(editing.map((one) => one.kind))].join(' and ')} for ${names.join(' and ')}`
 }
 
+// What is left after giving back: JSON holding only empty objects, or TOML holding only blanks.
+function holdsNothing(text, format) {
+  if (format === 'toml') return text.trim() === ''
+  const empty = (value) => isObject(value) && Object.values(value).every(empty)
+  return empty(readKeys(text, format))
+}
+
 function planFile(path, { format, sections, readOnly }, { home, backups }, part, next) {
   // Nothing named: the file is not this step's.
   if (sections.every((section) => section.idle)) return
@@ -204,14 +213,20 @@ function planFile(path, { format, sections, readOnly }, { home, backups }, part,
     const planned = sections.map((section) => section.plan(live))
     const edits = readOnly ? [] : planned.flatMap((one) => one.edits)
     const written = edits.length ? editKeys(text, format, edits) : text
+    // The file is ours to take away again only if this tool made it.
+    const created = !readOnly && (here.kind === 'absent' || sections.some((section) => section.created()))
+    const stamp = (entry) => ({ ...entry, ...(created && { created: true }) })
     for (const one of planned) {
       part.left.push(...one.left)
       part.warnings.push(...one.warnings)
       part.changes.push(...one.runs)
-      if (one.settings) next.settings[one.id] = one.settings
-      if (one.mcp) next.mcp[one.id] = one.mcp
+      if (one.settings) next.settings[one.id] = stamp(one.settings)
+      if (one.mcp) next.mcp[one.id] = stamp(one.mcp)
     }
-    if (written !== text) {
+    const keptEntries = planned.some((one) => one.settings || one.mcp)
+    if (created && here.kind === 'file' && !keptEntries && holdsNothing(written, format)) {
+      part.changes.push({ do: 'remove', path, why: `${writeReason(planned)} given back`, asks: true, seen: fingerprint(here) })
+    } else if (written !== text) {
       part.changes.push({
         do: 'write', path, why: writeReason(planned), asks: false,
         ...(here.kind === 'file' && { backup: backupPathFor(backups, home, path) }),

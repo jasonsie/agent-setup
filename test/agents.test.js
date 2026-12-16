@@ -7,7 +7,7 @@ import { apply } from '../src/apply.js'
 import { planAgents } from '../src/agents.js'
 import { plan } from '../src/plan.js'
 import { readKeys } from '../src/settings.js'
-import { makeDefault, makeDevice, put, tempFolder } from './helpers.js'
+import { makeDefault, makeDevice, put, snapshot, tempFolder } from './helpers.js'
 
 const NONE = { settings: {}, mcp: {} }
 const SETTINGS = {
@@ -126,10 +126,10 @@ test('a null default releases every claimed key', () => {
   const { home, backups } = makeDevice()
   const first = planFor(home, backups, settingsOnly(SETTINGS))
   apply(first.changes, { home, run })
-  const second = planFor(home, backups, null, first.state)
+  const second = planFor(home, join(backups, 'later'), null, first.state)
   assert.equal(second.changes.length, 4)
   apply(second.changes, { home, run })
-  assert.deepEqual(readKeys(read(home, '.pi/agent/settings.json'), 'json'), {})
+  assert.ok(!existsSync(join(home, '.pi/agent/settings.json')))
 })
 
 test('CODEX_HOME pointing elsewhere is warned about; pointing at the home path is not', () => {
@@ -165,7 +165,7 @@ test('no agent installed: all 4 server entries are written, Claude Code\'s into 
     assert.deepEqual(readKeys(read(home, path), 'json'), { mcpServers: { context7: CONTEXT7 } })
   }
   assert.deepEqual(plain(readKeys(read(home, '.codex/config.toml'), 'toml')), { mcp_servers: { context7: CONTEXT7 } })
-  assert.deepEqual(part.state.mcp['claude-code'], { path: '.claude.json', servers: { context7: CONTEXT7 } })
+  assert.deepEqual(part.state.mcp['claude-code'], { path: '.claude.json', servers: { context7: CONTEXT7 }, created: true })
 })
 
 test('Codex gets its keys and its server in one write', () => {
@@ -233,8 +233,8 @@ test('a server leaving the default is removed when it is still ours, and left wh
   put(home, { '.pi/agent/mcp.json': '{"mcpServers":{"context7":{"command":"npx","args":["changed"]}}}' })
   const second = planFor(home, join(backups, 'later'), { settings: {}, mcp: {} }, first.state)
   apply(second.changes, { home, run })
-  assert.deepEqual(readKeys(read(home, '.claude.json'), 'json'), { mcpServers: {} })
-  assert.deepEqual(plain(readKeys(read(home, '.codex/config.toml'), 'toml')), {})
+  assert.ok(!existsSync(join(home, '.claude.json')))
+  assert.ok(!existsSync(join(home, '.codex/config.toml')))
   assert.match(read(home, '.pi/agent/mcp.json'), /changed/)
   assert.equal(second.left.length, 1)
   assert.match(second.left[0].why, /context7.*changed since agent-setup wrote it; left as it is/)
@@ -434,4 +434,40 @@ test('a bug in the planner is not turned into a left file', () => {
   const { home, backups } = makeDevice()
   const bad = { settings: {}, mcp: { solo: { command: 'solo-mcp', args: 42 } } }
   assert.throws(() => planFor(home, backups, bad, NONE, fakeClaude().env), TypeError)
+})
+
+test('giving everything back after a run that created every file leaves no file behind', () => {
+  const { home, backups } = makeDevice()
+  const first = planFor(home, backups, withServer(SETTINGS))
+  apply(first.changes, { home, run })
+  const second = planFor(home, join(backups, 'later'), null, first.state)
+  assert.ok(second.changes.every((c) => c.do === 'remove' && c.asks === true && c.seen.startsWith('file:')))
+  apply(second.changes, { home, run })
+  assert.ok(Object.values(snapshot(home)).every((entry) => entry === 'dir'))
+  assert.deepEqual(second.state, { settings: {}, mcp: {} })
+})
+
+test('Codex\'s shared file is removed only when both its keys and its server are given back', () => {
+  const { home, backups } = makeDevice()
+  const first = planFor(home, backups, withServer(SETTINGS))
+  apply(first.changes, { home, run })
+  const keysOnly = planFor(home, join(backups, 'a'), { settings: {}, mcp: { context7: CONTEXT7 } }, first.state)
+  assert.ok(!keysOnly.changes.some((c) => c.path === join(home, '.codex/config.toml') && c.do === 'remove'))
+  apply(keysOnly.changes, { home, run })
+  assert.deepEqual(plain(readKeys(read(home, '.codex/config.toml'), 'toml')), { mcp_servers: { context7: CONTEXT7 } })
+  const both = planFor(home, join(backups, 'b'), null, keysOnly.state)
+  assert.ok(both.changes.some((c) => c.path === join(home, '.codex/config.toml') && c.do === 'remove'))
+})
+
+test('a created file the device added to, and a file that was already there, are written, not removed', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.pi/agent/settings.json': '{"defaultProvider":"x"}' })
+  const first = planFor(home, backups, settingsOnly(SETTINGS))
+  apply(first.changes, { home, run })
+  put(home, { '.claude/settings.json': '{"model":"opus","theme":"dark"}' })
+  const second = planFor(home, join(backups, 'later'), null, first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.pi/agent/settings.json'), 'json'), { defaultProvider: 'x' })
+  assert.deepEqual(readKeys(read(home, '.claude/settings.json'), 'json'), { theme: 'dark' })
+  assert.ok(!existsSync(join(home, '.codex/config.toml')))
 })
