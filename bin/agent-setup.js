@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
+import { readFileSync, realpathSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import { apply } from '../src/apply.js'
+import { approve, checkAll } from '../src/approve.js'
+import { alteredPlugins, build, fetchBundle, readBuild } from '../src/bundle.js'
+import { ConfigError, loadDefault } from '../src/config.js'
+import { freeName, installSelf, linkOnOurPaths, paths, readState, removeSelf, saveState, stamp } from '../src/install.js'
+import { plan } from '../src/plan.js'
+import { escapeControls } from '../src/scan.js'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const home = homedir()
+const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+// Plugin names, skill names and paths come from text we do not write, so every line is escaped on the way out.
+const say = (line) => console.log(escapeControls(line))
+const complain = (line) => console.error(escapeControls(line))
+
+function insideInstalledCopy() {
+  try {
+    return (root + sep).startsWith(realpathSync(paths(home).share) + sep)
+  } catch {
+    return false
+  }
+}
+
+function runCommand([program, ...args]) {
+  const result = spawnSync(program, args, { encoding: 'utf8' })
+  if (result.error || result.status !== 0) {
+    throw new Error(`${[program, ...args].join(' ')} failed: ${(result.error?.message ?? result.stderr).trim()}`)
+  }
+}
+
+function waitForEnter() {
+  return new Promise((done) => {
+    const lines = createInterface({ input: process.stdin, output: process.stdout })
+    lines.question('Press Enter to continue, Ctrl-C to stop. ', () => {
+      lines.close()
+      done(true)
+    })
+    lines.on('close', () => done(false))
+  })
+}
+
+const shown = (path) => (path.startsWith(home + sep) ? `~/${relative(home, path)}` : path)
+
+function show({ changes, left, warnings }) {
+  for (const change of changes) {
+    const what = change.do === 'run' ? `run   ${change.argv.join(' ')}` : `${change.do.padEnd(6)}${shown(change.path)}`
+    say(`${what}  - ${change.why}${change.asks ? ' (asks)' : ''}`)
+  }
+  for (const warning of warnings) say(`warning: ${warning}`)
+  for (const { path, why } of left) say(`cannot: ${shown(path)} - ${why}`)
+}
+
+function planFor(wanted) {
+  const state = readState(home)
+  const backups = join(paths(home).backups, freeName(paths(home).backups, stamp()))
+  const env = Object.fromEntries(['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR', 'PATH'].map((name) => [name, process.env[name]]))
+  return { state, result: plan({ wanted, root, home, state, backups, env }) }
+}
+
+// Runs a freshly downloaded bundle with the same words, marked as fetched, and returns its exit code.
+function runDownloaded(words, version) {
+  const folder = fetchBundle({ repository: manifest.repository, version })
+  try {
+    const child = spawnSync(process.execPath, [join(folder, 'bin/agent-setup.js'), ...words], {
+      stdio: 'inherit', env: { ...process.env, AGENT_SETUP_FETCHED: '1' },
+    })
+    return child.status ?? 1
+  } finally {
+    rmSync(dirname(folder), { recursive: true, force: true })
+  }
+}
+
+function hintForPath() {
+  const folder = paths(home).binFolder
+  if (!(process.env.PATH ?? '').split(delimiter).some((entry) => entry && resolve(entry) === folder)) {
+    say('~/.local/bin is not on your PATH. Add this line to your shell profile:')
+    say('  export PATH="$HOME/.local/bin:$PATH"')
+  }
+}
+
+async function setUp(words) {
+  const [command = 'apply', version] = words
+  const fetched = process.env.AGENT_SETUP_FETCHED === '1'
+  const inside = insideInstalledCopy()
+  const built = readBuild(root)
+  const altered = built ? alteredPlugins(root, built) : []
+  const sound = Boolean(built) && altered.length === 0
+  if (!sound && fetched) {
+    complain(built ? `plugins differ from the bundle's checksums: ${altered.join(', ')}. Nothing is written.` : 'this is not a bundle. Nothing is written.')
+    return 1
+  }
+  if (!fetched && command === 'update') return runDownloaded(words, version)
+  if (!fetched && !sound) {
+    if (command === 'check' && built && inside) {
+      complain(`plugins differ from the bundle's checksums: ${altered.join(', ')}`)
+      return 1
+    }
+    return runDownloaded(words)
+  }
+  if (command !== 'check') {
+    const why = linkOnOurPaths(home)
+    if (why) {
+      complain(`${why}, so nothing is written`)
+      return 1
+    }
+  }
+  const { state, result } = planFor(loadDefault(root))
+  show(result)
+  const anything = result.changes.length > 0 || result.left.length > 0
+  if (command === 'check') {
+    say(anything ? '' : 'nothing to do')
+    return anything ? 1 : 0
+  }
+  if (result.changes.some((change) => change.asks) && process.stdin.isTTY && !(await waitForEnter())) return 1
+  let code = result.left.length > 0 ? 1 : 0
+  let install
+  if (!inside) {
+    install = installSelf({ root, home, version: manifest.version })
+    for (const { path, why } of install.left) say(`cannot: ${shown(path)} - ${why}`)
+    if (install.left.length > 0) code = 1
+  }
+  try {
+    apply(result.changes, { home, run: runCommand })
+  } catch (error) {
+    install?.undo()
+    complain(`stopped, nothing changed: ${error.message}`)
+    return 1
+  }
+  try {
+    if (!state || JSON.stringify(state) !== JSON.stringify(result.next)) saveState(home, result.next)
+  } catch (error) {
+    complain(`the changes are made, but state.json was not saved: ${error.message}`)
+    code = 1
+  }
+  install?.done()
+  say(result.changes.length === 0 ? 'nothing to do' : `done: ${result.changes.length} change(s)`)
+  if (install && install.left.length === 0) hintForPath()
+  return code
+}
+
+async function remove() {
+  const why = linkOnOurPaths(home)
+  if (why) {
+    complain(`${why}, so nothing is written`)
+    return 1
+  }
+  const { result } = planFor(null)
+  show(result)
+  if (result.changes.some((change) => change.asks) && process.stdin.isTTY && !(await waitForEnter())) return 1
+  try {
+    apply(result.changes, { home, run: runCommand })
+  } catch (error) {
+    complain(`stopped, nothing changed: ${error.message}`)
+    return 1
+  }
+  if (result.left.length > 0) {
+    saveState(home, result.next)
+    complain('some paths were left, so agent-setup stays installed: fix them and run remove again')
+    return 1
+  }
+  removeSelf(home)
+  say('removed; your earlier files are back, and backups are in ~/.local/state/agent-setup/backups')
+  return 0
+}
+
+async function plugin([subcommand, name]) {
+  if (subcommand === 'approve' && name) {
+    await approve({ root, name })
+    return 0
+  }
+  if (subcommand === 'check' && !name) {
+    const problems = await checkAll({ root })
+    for (const { plugin: who, why } of problems) complain(`${who}: ${why}`)
+    if (problems.length === 0) say('plugins ok')
+    return problems.length === 0 ? 0 : 1
+  }
+  complain('usage: agent-setup plugin approve <name> | plugin check')
+  return 1
+}
+
+async function buildBundle([version = manifest.version, flag, out = 'agent-setup.tgz']) {
+  if (flag !== undefined && flag !== '--out') {
+    complain('usage: agent-setup build [version] [--out file]')
+    return 1
+  }
+  await build({ root, version, out })
+  say(`built ${resolve(out)}`)
+  return 0
+}
+
+async function main(words) {
+  if (process.platform === 'win32') {
+    complain('agent-setup runs on macOS and Linux. On Windows, use WSL. Nothing is written.')
+    return 1
+  }
+  const [command, ...rest] = words
+  if (command === 'plugin') return plugin(rest)
+  if (command === 'build') return buildBundle(rest)
+  if (command === 'remove') return remove()
+  if ([undefined, 'check', 'update'].includes(command)) return setUp(words)
+  complain('usage: agent-setup [update [version] | check | remove]')
+  return 1
+}
+
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code
+  },
+  (error) => {
+    complain(error instanceof ConfigError ? `the default config is wrong: ${error.message}` : `agent-setup failed: ${error.message}`)
+    process.exitCode = 1
+  },
+)

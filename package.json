@@ -8,6 +8,9 @@
   "engines": {
     "node": ">=20"
   },
+  "bin": {
+    "agent-setup": "bin/agent-setup.js"
+  },
   "scripts": {
     "test": "node --test"
   }
