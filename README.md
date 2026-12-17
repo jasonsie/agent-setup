@@ -88,7 +88,7 @@ An outside plugin comes from another repo, at a tag. The device never trusts the
 1. In `config.json`, set its `source` and `tag`:
 
    ```json
-   "cathrynlavery-diagram-design": {"source": "github:sieener/cathryn-diagram-design", "tag": "cathryn-diagram-design--v2.6.262-sieener.2"}
+   "cathrynlavery-diagram-design": {"source": "github:sieener/cathrynlavery-diagram-design", "tag": "cathrynlavery-diagram-design--v2.6.262-sieener.3"}
    ```
 
 2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
