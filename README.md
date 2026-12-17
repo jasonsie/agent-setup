@@ -116,6 +116,7 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `pattern-dev` | 58 | `js-`, `react-`, `vue-` | patterns.dev's design and performance patterns for JavaScript, React and Vue |
 | `diagram-design` | 1 | none | editorial diagrams and charts from a description |
 | `archify` | 2 | none | architecture diagrams traced from a repo's code |
+| `mount-plan` | 1 | none | Taiwan hiking trail sheets (offline HTML + phone-sized PDF) |
 
 The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. A pattern-dev skill gets its framework as prefix, unless its name starts with it already.
 

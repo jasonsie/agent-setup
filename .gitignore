@@ -4,6 +4,7 @@
 /plugins/superpowers/
 /plugins/agent-skills/
 /plugins/pattern-dev/
+/plugins/mount-plan/
 node_modules/
 *.tgz
 .DS_Store
