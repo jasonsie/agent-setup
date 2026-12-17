@@ -1,6 +1,6 @@
 # agent-setup: first release
 
-The plugins were renamed author first after this release, and `onboard` became `affaan-onboard`; the README has today's names.
+The plugins were renamed author first after this release, and `onboard` became `affaan-m-onboard`; the README has today's names.
 
 ## Context
 

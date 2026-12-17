@@ -77,7 +77,7 @@ test('our file edited on the device asks; the backup holds the edit', () => {
 test('a skill or dotfile that leaves the default is removed; an earlier file comes back', () => {
   const device = makeDevice()
   put(device.home, { '.config/ghostty/config': 'my ghostty' })
-  const config = makeDefault({ tutor: {}, 'affaan-onboard': {} })
+  const config = makeDefault({ tutor: {}, 'affaan-m-onboard': {} })
   const { next } = converge(device, config, EMPTY)
   assert.equal(read(device.backups, '.config/ghostty/config'), 'my ghostty')
   delete config.wanted.plugins.tutor
@@ -85,7 +85,7 @@ test('a skill or dotfile that leaves the default is removed; an earlier file com
   const result = converge(device, config, next)
   assert.ok(result.changes.every((c) => c.do === 'remove' && c.asks))
   assert.ok(!existsSync(join(device.home, '.claude/skills/tutor')))
-  assert.ok(lstatSync(join(device.home, '.claude/skills/affaan-onboard')).isSymbolicLink())
+  assert.ok(lstatSync(join(device.home, '.claude/skills/affaan-m-onboard')).isSymbolicLink())
   assert.equal(read(device.home, '.config/ghostty/config'), 'my ghostty')
   assert.ok(!('.claude/skills/tutor' in result.next.links))
 })
@@ -93,7 +93,7 @@ test('a skill or dotfile that leaves the default is removed; an earlier file com
 test('a renamed plugin: its skill links follow without asking; a renamed skill goes and the new one comes', () => {
   const device = makeDevice()
   const { next } = converge(device, makeDefault({ onboard: {}, 'mattpocock-skills': { skills: ['matt-tdd'] } }), EMPTY)
-  const renamed = makeDefault({ 'affaan-onboard': {}, 'matt-skills': { skills: ['matt-tdd'] } })
+  const renamed = makeDefault({ 'affaan-m-onboard': {}, 'matt-skills': { skills: ['matt-tdd'] } })
   const result = converge(device, renamed, next, join(device.backups, '..', 't2'))
   const tdd = result.changes.filter((c) => c.path.endsWith('/matt-tdd'))
   assert.equal(tdd.length, 3)
@@ -103,7 +103,7 @@ test('a renamed plugin: its skill links follow without asking; a renamed skill g
   assert.deepEqual(removed.map((c) => c.path.slice(device.home.length + 1)).sort(),
     ['.agents/skills/onboard', '.claude/skills/onboard', '.gemini/config/skills/onboard'])
   assert.ok(removed.every((c) => c.asks))
-  assert.ok(lstatSync(join(device.home, '.claude/skills/affaan-onboard')).isSymbolicLink())
+  assert.ok(lstatSync(join(device.home, '.claude/skills/affaan-m-onboard')).isSymbolicLink())
   assert.deepEqual(plan({ ...renamed, home: device.home, state: result.next, backups: join(device.backups, '..', 't3') }).changes, [])
 })
 

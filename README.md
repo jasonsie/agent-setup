@@ -109,7 +109,7 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 |---|---|---|---|
 | `house-style` | 1 | none | writing for people: the company style and its templates |
 | `tutor` | 1 | none | replies that teach the answer; needs `house-style` |
-| `affaan-onboard` | 1 | none | getting to know an unfamiliar repo; needs `python3` |
+| `affaan-m-onboard` | 1 | none | getting to know an unfamiliar repo; needs `python3` |
 | `matt-skills` | 29 | `matt-` | Matt Pocock's engineering skills: grilling a plan, test-first work, PRs |
 | `addy-agent-skills` | 26 | `addy-` | Addy Osmani's production-grade workflows for each phase of building software |
 | `obra-superpowers` | 15 | `obra-` | Jesse Vincent's method: brainstorm, plan, run subagents, debug, review. For Codex, Pi and Antigravity; Claude Code keeps its own synced copy |
@@ -123,7 +123,7 @@ Skills are links to one copy on the device. Rules, settings and app files are re
 
 This release carries skills only. Commands, reviewer agents and hooks of the outside suites are not carried.
 
-`affaan-onboard` runs `python3 facts.py` when an agent uses it, so it needs `python3`.
+`affaan-m-onboard` runs `python3 facts.py` when an agent uses it, so it needs `python3`.
 
 ## Install by hand
 
