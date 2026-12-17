@@ -1,4 +1,5 @@
 {
   "ghostty": "~/.config/ghostty",
-  "herdr": "~/.config/herdr"
+  "herdr": "~/.config/herdr",
+  "nvim": "~/.config/nvim"
 }

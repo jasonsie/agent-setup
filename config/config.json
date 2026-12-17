@@ -91,6 +91,7 @@
         "hidden-text addy-source-driven-development/SKILL.md 76cbe51589968716b06e7bd5ceb988ec": "upstream's note: injection examples are described, not quoted"
       }
     },
-    "addyosmani-pattern-dev": {"source": "github:sieener/addyosmani-pattern-dev", "tag": "addyosmani-pattern-dev--v1.0.0-sieener.3", "commit": "d9c719bf932a65b8e0f0dfe08be6c0423ebb61a2", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"}
+    "addyosmani-pattern-dev": {"source": "github:sieener/addyosmani-pattern-dev", "tag": "addyosmani-pattern-dev--v1.0.0-sieener.3", "commit": "d9c719bf932a65b8e0f0dfe08be6c0423ebb61a2", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"},
+    "mount-plan": {"source": "github:jasonsie/mount-plan", "tag": "mount-plan--v0.1.0", "commit": "537d422450163527fc81f05c4edb1a0367c62ee2", "checksum": "sha256-tree:ed17037bfa6da6ce4d19c046316245dcfe078da1ed95e346aa0fd1e3a4b92890"}
   }
 }

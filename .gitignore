@@ -4,6 +4,7 @@
 /plugins/obra-superpowers/
 /plugins/addyosmani-agent-skills/
 /plugins/addyosmani-pattern-dev/
+/plugins/mount-plan/
 node_modules/
 *.tgz
 .DS_Store
