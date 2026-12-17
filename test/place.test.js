@@ -90,6 +90,23 @@ test('a skill or dotfile that leaves the default is removed; an earlier file com
   assert.ok(!('.claude/skills/tutor' in result.next.links))
 })
 
+test('a renamed plugin: its skill links follow without asking; a renamed skill goes and the new one comes', () => {
+  const device = makeDevice()
+  const { next } = converge(device, makeDefault({ onboard: {}, 'mattpocock-skills': { skills: ['matt-tdd'] } }), EMPTY)
+  const renamed = makeDefault({ 'affaan-onboard': {}, 'matt-skills': { skills: ['matt-tdd'] } })
+  const result = converge(device, renamed, next, join(device.backups, '..', 't2'))
+  const tdd = result.changes.filter((c) => c.path.endsWith('/matt-tdd'))
+  assert.equal(tdd.length, 3)
+  assert.ok(tdd.every((c) => c.do === 'link' && !c.asks && !c.backup))
+  assert.match(readlinkSync(join(device.home, '.claude/skills/matt-tdd')), /\/plugins\/matt-skills\/matt-tdd$/)
+  const removed = result.changes.filter((c) => c.do === 'remove')
+  assert.deepEqual(removed.map((c) => c.path.slice(device.home.length + 1)).sort(),
+    ['.agents/skills/onboard', '.claude/skills/onboard', '.gemini/config/skills/onboard'])
+  assert.ok(removed.every((c) => c.asks))
+  assert.ok(lstatSync(join(device.home, '.claude/skills/affaan-onboard')).isSymbolicLink())
+  assert.deepEqual(plan({ ...renamed, home: device.home, state: result.next, backups: join(device.backups, '..', 't3') }).changes, [])
+})
+
 test('a folder where a skill link goes asks, moves to the backup, and wanted null brings it back', () => {
   const device = makeDevice()
   put(device.home, { '.claude/skills/tutor/notes.md': 'my skill', '.claude/skills/tutor/sub/x.md': 'deep' })
