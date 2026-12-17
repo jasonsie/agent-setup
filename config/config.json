@@ -21,7 +21,7 @@
         "hidden-text facts.py 8805cc1a422ed5ea3068ba4b7323acce": "strips a byte-order mark from a file's first line"
       }
     },
-    "matt-skills": {
+    "mattpocock-skills": {
       "source": "github:sieener/matt-skills",
       "tag": "matt-skills--v1.3.2-sieener.4",
       "commit": "95761863f1bdef06cd40d8f5f88f3db4119e18bc",
@@ -30,7 +30,7 @@
         "skips-safety matt-setup-pre-commit/SKILL.md 8d1899ebea7a4363d0b567ae4a2a2a71": "says --no-verify is not the fix"
       }
     },
-    "cathryn-diagram-design": {
+    "cathrynlavery-diagram-design": {
       "source": "github:sieener/cathryn-diagram-design",
       "tag": "cathryn-diagram-design--v2.6.262-sieener.2",
       "commit": "c4df1ca3ce995dab418248c35a25d170f0237346",
@@ -81,7 +81,7 @@
         "secrets-path obra-systematic-debugging/SKILL.md 14e6321c3f4a13129ccd08d35a57146a": "a debugging example lists keychains; reads no secret"
       }
     },
-    "addy-agent-skills": {
+    "addyosmani-agent-skills": {
       "source": "github:sieener/addy-agent-skills",
       "tag": "addy-agent-skills--v0.6.19-sieener.4",
       "commit": "444bdbf64a669f482d9f01ebb3e4bacf6b73fac6",
@@ -91,6 +91,6 @@
         "hidden-text addy-source-driven-development/SKILL.md 76cbe51589968716b06e7bd5ceb988ec": "upstream's note: injection examples are described, not quoted"
       }
     },
-    "addy-pattern-dev": {"source": "github:sieener/addy-pattern-dev", "tag": "addy-pattern-dev--v1.0.0-sieener.2", "commit": "81e4490520957409c98fa240e48ef45ff279e524", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"}
+    "addyosmani-pattern-dev": {"source": "github:sieener/addy-pattern-dev", "tag": "addy-pattern-dev--v1.0.0-sieener.2", "commit": "81e4490520957409c98fa240e48ef45ff279e524", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"}
   }
 }
