@@ -14,7 +14,7 @@ src/bundle.js         builds, downloads, verifies        src/scan.js      the se
 src/approve.js        plugin approve, plugin check       vendor/smol-toml/
 config/               config.json, dotfiles.json, rules.md
 dotfiles/             the dotfiles, one folder each
-plugins/              house-style/, tutor/, onboard/; outside plugins are fetched by approve and CI, git-ignored
+plugins/              house-style/, tutor/, affaan-m-onboard/; outside plugins are fetched by approve and CI, git-ignored
 test/                 node:test, one file per area
 ```
 

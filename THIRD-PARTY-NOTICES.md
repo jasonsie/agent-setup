@@ -4,19 +4,19 @@ agent-setup's own code is MIT (`LICENSE`). The outside work below is carried in 
 
 | Name | Source | Licence | Copyright |
 |---|---|---|---|
-| mattpocock-skills | github:sieener/skill, a fork of github:mattpocock/skills | MIT | Copyright (c) 2026 Matt Pocock |
-| agent-skills | github:sieener/agent-skills, a fork of github:addyosmani/agent-skills | MIT | Copyright (c) 2025 Addy Osmani |
-| superpowers | github:sieener/superpowers, a fork of github:obra/superpowers | MIT | Copyright (c) 2025 Jesse Vincent |
-| pattern-dev | github:sieener/pattern-dev, a fork of github:PatternsDev/skills | MIT | Copyright (c) 2026 patterns.dev |
-| diagram-design | github:sieener/diagram-design, a fork of github:cathrynlavery/diagram-design | MIT | Copyright (c) 2025 Cathryn Lavery |
-| archify | github:sieener/archify, a fork of github:tt-a1i/archify | Apache-2.0 | Copyright (c) 2026 tt-a1i (Archify); Copyright (c) 2025 Cocoon AI |
-| onboard | `plugins/onboard/` in this repo, adapted from [affaan-m/ECC](https://github.com/affaan-m/ECC) | MIT | Copyright (c) 2026 Affaan Mustafa |
+| mattpocock-skills | github:sieener/mattpocock-skills, a fork of github:mattpocock/skills | MIT | Copyright (c) 2026 Matt Pocock |
+| addyosmani-agent-skills | github:sieener/addyosmani-agent-skills, a fork of github:addyosmani/agent-skills | MIT | Copyright (c) 2025 Addy Osmani |
+| obra-superpowers | github:sieener/obra-superpowers, a fork of github:obra/superpowers | MIT | Copyright (c) 2025 Jesse Vincent |
+| addyosmani-pattern-dev | github:sieener/addyosmani-pattern-dev, a fork of github:PatternsDev/skills | MIT | Copyright (c) 2026 patterns.dev |
+| cathrynlavery-diagram-design | github:sieener/cathrynlavery-diagram-design, a fork of github:cathrynlavery/diagram-design | MIT | Copyright (c) 2025 Cathryn Lavery |
+| tt-a1i-archify | github:sieener/tt-a1i-archify, a fork of github:tt-a1i/archify | Apache-2.0 | Copyright (c) 2026 tt-a1i (Archify); Copyright (c) 2025 Cocoon AI |
+| affaan-m-onboard | `plugins/affaan-m-onboard/` in this repo, adapted from [affaan-m/ECC](https://github.com/affaan-m/ECC) | MIT | Copyright (c) 2026 Affaan Mustafa |
 | smol-toml 1.9.1 | github:squirrelchat/smol-toml, in `vendor/smol-toml/` | BSD-3-Clause | Copyright (c) Squirrel Chat et al., All rights reserved. |
 
 ## Notes
 
 - The six suites in the first block are not stored here. `plugin approve` and CI fetch each at a recorded commit, and each bundle carries its licence file with its skills.
-- pattern-dev: upstream has no licence file, but each of its skills says MIT in its header. The fork adds a `LICENSE` that credits patterns.dev.
-- archify: the Apache-2.0 text in its `LICENSE` has no copyright line of its own. The lines above are from its `NOTICE` and `LICENSE-MIT`. The Cocoon AI line covers the code archify started from, released under MIT before the move to Apache-2.0.
-- onboard: the licence file in `plugins/onboard/` is copied unchanged and names Affaan Mustafa.
+- addyosmani-pattern-dev: upstream has no licence file, but each of its skills says MIT in its header. The fork adds a `LICENSE` that credits patterns.dev.
+- tt-a1i-archify: the Apache-2.0 text in its `LICENSE` has no copyright line of its own. The lines above are from its `NOTICE` and `LICENSE-MIT`. The Cocoon AI line covers the code archify started from, released under MIT before the move to Apache-2.0.
+- affaan-m-onboard: the licence file in `plugins/affaan-m-onboard/` is copied unchanged and names Affaan Mustafa.
 - smol-toml is committed unmodified, with its licence in `vendor/smol-toml/LICENSE`.

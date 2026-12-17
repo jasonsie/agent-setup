@@ -1,9 +1,9 @@
 /plugins/mattpocock-skills/
-/plugins/diagram-design/
-/plugins/archify/
-/plugins/superpowers/
-/plugins/agent-skills/
-/plugins/pattern-dev/
+/plugins/cathrynlavery-diagram-design/
+/plugins/tt-a1i-archify/
+/plugins/obra-superpowers/
+/plugins/addyosmani-agent-skills/
+/plugins/addyosmani-pattern-dev/
 /plugins/mount-plan/
 node_modules/
 *.tgz

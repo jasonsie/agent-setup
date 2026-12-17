@@ -31,7 +31,7 @@ test('links go through the installed copy, to the plugin root or to each skill o
 })
 
 test('a plugin limited to Codex, Pi and Antigravity has no link in ~/.claude/skills', () => {
-  const { root, wanted } = makeDefault({ superpowers: { skills: ['obra-a'], agents: ['codex', 'pi', 'antigravity'] } })
+  const { root, wanted } = makeDefault({ 'obra-superpowers': { skills: ['obra-a'], agents: ['codex', 'pi', 'antigravity'] } })
   const { home, backups } = makeDevice()
   const links = paths(plan({ wanted, root, home, state: EMPTY, backups }), 'link').map((p) => p.slice(home.length + 1)).sort()
   assert.deepEqual(links, ['.agents/skills/obra-a', '.gemini/config/skills/obra-a'])
