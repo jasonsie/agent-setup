@@ -1,5 +1,6 @@
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { APPS } from './apps.js'
 import { backupPathFor, fingerprint, linkAbove, look } from './files.js'
 import { editKeys, holds, readKeys, Unreadable } from './settings.js'
@@ -8,17 +9,64 @@ const NEW_FILE_MODE = 0o600
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const sameMember = (one, other) => isDeepStrictEqual(one, other)
+const has = (list, member) => list.some((item) => sameMember(item, member))
+
+// 'permissions.allow' → { permissions: Set { 'allow' } }: the fields of each key that grow instead of being replaced.
+function growingFields(growingLists) {
+  const fields = {}
+  for (const path of growingLists) {
+    const dot = path.indexOf('.')
+    if (dot > 0) (fields[path.slice(0, dot)] ??= new Set()).add(path.slice(dot + 1))
+  }
+  return fields
+}
+
+const isGrowing = (grows, field, value) => grows?.has(field) && Array.isArray(value)
+
+// Edits one object key field by field, and says what to claim: a growing list is claimed only as the members this
+// tool added. The device's own members stay, and a member that left the default goes only if we added it.
+function planObject(key, wanted, live, claimedKey, grows) {
+  const edits = []
+  const mine = {}
+  for (const [field, value] of Object.entries(wanted)) {
+    const here = live[field]
+    if (!isGrowing(grows, field, value)) {
+      mine[field] = value
+      if (!(Object.hasOwn(live, field) && holds(here, value))) edits.push({ at: [key, field], value })
+      continue
+    }
+    if (!Array.isArray(here)) {
+      mine[field] = value
+      edits.push({ at: [key, field], value })
+      continue
+    }
+    const earlier = Array.isArray(claimedKey?.[field]) ? claimedKey[field] : []
+    const gone = earlier.filter((member) => !has(value, member))
+    const kept = here.filter((member) => !has(gone, member))
+    const missing = value.filter((member) => !has(kept, member))
+    mine[field] = [...earlier.filter((member) => has(value, member) && has(here, member)), ...missing]
+    if (kept.length !== here.length || missing.length) edits.push({ at: [key, field], value: [...kept, ...missing] })
+  }
+  return { edits, mine }
+}
+
 // Sets what the default lists, and gives back what this tool set earlier and the default no longer lists.
-function planKeys({ live, wanted, claimed, path }) {
+function planKeys({ live, wanted, claimed, path, growingLists = [] }) {
   const result = { edits: [], left: [], keys: {}, was: {} }
   const claimedWas = claimed.was ?? {}
+  const growing = growingFields(growingLists)
   for (const [key, value] of Object.entries(wanted)) {
     const isClaimed = Object.hasOwn(claimed.keys, key)
     const present = Object.hasOwn(live, key)
-    if (present && holds(live[key], value)) {
+    if (isObject(value) && isObject(live[key])) {
+      const { edits, mine } = planObject(key, value, live[key], claimed.keys[key], growing[key])
+      result.edits.push(...edits)
+      if (edits.length || isClaimed) result.keys[key] = mine
+    } else if (present && holds(live[key], value)) {
       if (isClaimed) result.keys[key] = value
     } else {
-      result.edits.push(...editsFor(key, value, live[key]))
+      result.edits.push({ at: [key], value })
       result.keys[key] = value
     }
     if (result.keys[key] === undefined) continue
@@ -27,33 +75,55 @@ function planKeys({ live, wanted, claimed, path }) {
   }
   for (const [key, mine] of Object.entries(claimed.keys)) {
     if (Object.hasOwn(wanted, key) || !Object.hasOwn(live, key)) continue
-    const given = holds(live[key], mine) && giveBack(key, live[key], mine, claimedWas)
+    const given = giveBack(key, live[key], mine, claimedWas, growing[key])
     if (given) result.edits.push(...given)
     else result.left.push({ path, why: `${key}: changed since agent-setup set it; left as it is` })
   }
   return result
 }
 
-// An object that is already there is edited one field at a time, so its other fields, and the tables inside it, stay
-// as they are. Anything else is written whole.
-function editsFor(key, value, live) {
-  if (!isObject(value) || !isObject(live)) return [{ at: [key], value }]
-  return Object.entries(value)
-    .filter(([field, wantedField]) => !(Object.hasOwn(live, field) && holds(live[field], wantedField)))
-    .map(([field, wantedField]) => ({ at: [key, field], value: wantedField }))
+// Still what we wrote. A growing list only has to be a list: the device may have added to it or taken from it.
+function stillMine(live, mine, grows) {
+  if (!grows || !isObject(mine) || !isObject(live)) return holds(live, mine)
+  return Object.entries(mine).every(([field, value]) => (isGrowing(grows, field, value)
+    ? !Object.hasOwn(live, field) || Array.isArray(live[field])
+    : Object.hasOwn(live, field) && holds(live[field], value)))
 }
 
-// An object goes back field by field, so fields the device added since stay. Anything else goes back whole, and only if untouched.
-function giveBack(key, live, mine, claimedWas) {
+// An object goes back field by field, so fields the device added since stay; a growing list loses only our members.
+// Anything else goes back whole, and only if untouched.
+function giveBack(key, live, mine, claimedWas, grows) {
+  if (!stillMine(live, mine, grows)) return undefined
   const hadIt = Object.hasOwn(claimedWas, key)
-  if (isObject(live) && isObject(mine) && hadIt && isObject(claimedWas[key])) {
-    return Object.keys(mine).map((field) => (Object.hasOwn(claimedWas[key], field)
-      ? { at: [key, field], value: claimedWas[key][field] }
-      : { at: [key, field], remove: true }))
-  }
+  const before = hadIt ? claimedWas[key] : undefined
+  const byField = isObject(live) && isObject(mine) && (hadIt ? isObject(before) : Boolean(grows))
+  if (byField) return giveBackFields(key, live, mine, before ?? {}, grows, hadIt)
   // `holds` both ways, not isDeepStrictEqual: a TOML table has no prototype, and is still equal.
   if (!holds(live, mine) || !holds(mine, live)) return undefined
-  return [hadIt ? { at: [key], value: claimedWas[key] } : { at: [key], remove: true }]
+  return [hadIt ? { at: [key], value: before } : { at: [key], remove: true }]
+}
+
+function giveBackFields(key, live, mine, before, grows, hadIt) {
+  const edits = []
+  const leftOver = new Set(Object.keys(live))
+  for (const [field, value] of Object.entries(mine)) {
+    if (!isGrowing(grows, field, value)) {
+      leftOver.delete(field)
+      edits.push(Object.hasOwn(before, field) ? { at: [key, field], value: before[field] } : { at: [key, field], remove: true })
+      continue
+    }
+    if (!Array.isArray(live[field])) continue
+    const kept = live[field].filter((member) => !has(value, member))
+    if (kept.length === live[field].length) continue
+    if (kept.length === 0 && !Object.hasOwn(before, field)) {
+      leftOver.delete(field)
+      edits.push({ at: [key, field], remove: true })
+    } else {
+      edits.push({ at: [key, field], value: kept })
+    }
+  }
+  // Nothing of the device's is left in a key we made: take the key away rather than leave it empty.
+  return !hadIt && leftOver.size === 0 ? [{ at: [key], remove: true }] : edits
 }
 
 const serverArgv = (claude, name, { command, args }) => [claude, 'mcp', 'add', '-s', 'user', name, '--', command, ...(args ?? [])]
@@ -159,7 +229,7 @@ function settingsSection(id, app, path, wanted, state) {
     idle: !Object.keys(wanted?.settings?.[id] ?? {}).length && !state.settings[id],
     plan(live) {
       const claimed = state.settings[id] ?? { keys: {} }
-      const { edits, left, keys, was } = planKeys({ live, wanted: wanted?.settings?.[id] ?? {}, claimed, path })
+      const { edits, left, keys, was } = planKeys({ live, wanted: wanted?.settings?.[id] ?? {}, claimed, path, growingLists: app.growingLists })
       const entry = Object.keys(keys).length
         ? { path: app.settings.path, format: app.settings.format, keys, ...(Object.keys(was).length && { was }) }
         : undefined

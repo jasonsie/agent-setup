@@ -77,6 +77,99 @@ test('Pi\'s enabledModels is replaced whole: it is not a growing list', () => {
   assert.deepEqual(readKeys(read(home, '.pi/agent/settings.json'), 'json'), { enabledModels: ['a', 'b'] })
 })
 
+const allowOf = (home) => readKeys(read(home, '.claude/settings.json'), 'json').permissions.allow
+const allowing = (...allow) => settingsOnly({ 'claude-code': { permissions: { defaultMode: 'auto', allow } } })
+
+test('Claude\'s allow list keeps the device\'s rule and gains ours; a second run plans nothing', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"permissions":{"allow":["Mine","A"]}}' })
+  const first = planFor(home, backups, allowing('A', 'B', 'C'))
+  apply(first.changes, { home, run })
+  assert.deepEqual(allowOf(home), ['Mine', 'A', 'B', 'C'])
+  assert.deepEqual(first.state.settings['claude-code'].keys.permissions, { defaultMode: 'auto', allow: ['B', 'C'] })
+  assert.deepEqual(planFor(home, backups, allowing('A', 'B', 'C'), first.state).changes, [])
+})
+
+test('an allow list that is absent is written whole, and then every rule is ours', () => {
+  const { home, backups } = makeDevice()
+  const first = planFor(home, backups, allowing('A', 'B'))
+  apply(first.changes, { home, run })
+  assert.deepEqual(allowOf(home), ['A', 'B'])
+  assert.deepEqual(first.state.settings['claude-code'].keys.permissions.allow, ['A', 'B'])
+  assert.deepEqual(planFor(home, backups, allowing('A', 'B'), first.state).changes, [])
+})
+
+test('a rule the device added after our run stays, and a rule that left the default goes only if we added it', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"permissions":{"allow":["A"]}}' })
+  const first = planFor(home, backups, allowing('A', 'B', 'C'))
+  apply(first.changes, { home, run })
+  put(home, { '.claude/settings.json': JSON.stringify({ permissions: { defaultMode: 'auto', allow: ['A', 'Mine', 'B', 'C'] } }) })
+  const second = planFor(home, join(backups, 'later'), allowing('B'), first.state)
+  apply(second.changes, { home, run })
+  // A was the device's before we came, so it stays; C was ours and goes
+  assert.deepEqual(allowOf(home), ['A', 'Mine', 'B'])
+  assert.deepEqual(second.state.settings['claude-code'].keys.permissions.allow, ['B'])
+  assert.deepEqual(second.left, [])
+  assert.deepEqual(planFor(home, backups, allowing('B'), second.state).changes, [])
+})
+
+test('a rule the device took away is added again, and then claimed', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"permissions":{"allow":["A"]}}' })
+  const first = planFor(home, backups, allowing('A', 'B'))
+  apply(first.changes, { home, run })
+  put(home, { '.claude/settings.json': '{"permissions":{"defaultMode":"auto","allow":["A"]}}' })
+  const second = planFor(home, join(backups, 'later'), allowing('A', 'B'), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(allowOf(home), ['A', 'B'])
+})
+
+test('a key that leaves the default gives back only our rules; the device\'s stay', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"permissions":{"allow":["Mine"]}}' })
+  const first = planFor(home, backups, allowing('A', 'B'))
+  apply(first.changes, { home, run })
+  put(home, { '.claude/settings.json': JSON.stringify({ permissions: { defaultMode: 'auto', allow: ['Mine', 'A', 'B', 'Later'] } }) })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.claude/settings.json'), 'json'), { permissions: { allow: ['Mine', 'Later'] } })
+  assert.deepEqual(second.left, [])
+  assert.deepEqual(second.state, { settings: {}, mcp: {} })
+})
+
+test('a key we created whole leaves no empty object behind once the device has added nothing', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"model":"x"}' })
+  const first = planFor(home, backups, allowing('A', 'B'))
+  apply(first.changes, { home, run })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.claude/settings.json'), 'json'), { model: 'x' })
+})
+
+test('a claim from before growing lists existed (the whole value) is given back by removing its members', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"permissions":{"defaultMode":"auto","allow":["A","B","Mine"]}}' })
+  const version1 = {
+    settings: { 'claude-code': { path: '.claude/settings.json', format: 'json', keys: { permissions: { defaultMode: 'auto', allow: ['A', 'B'] } } } },
+    mcp: {},
+  }
+  const part = planFor(home, backups, allowing('A'), version1)
+  apply(part.changes, { home, run })
+  assert.deepEqual(allowOf(home), ['A', 'Mine'])
+  assert.deepEqual(part.state.settings['claude-code'].keys.permissions.allow, ['A'])
+})
+
+test('the list is only grown where the agent names it: Antigravity\'s allow list grows, Codex\'s does not', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.gemini/antigravity-cli/settings.json': '{"permissions":{"allow":["mine"]}}', '.codex/config.toml': 'tools = ["mine"]\n' })
+  const part = planFor(home, backups, settingsOnly({ antigravity: { permissions: { allow: ['a'] } }, codex: { tools: ['a'] } }))
+  apply(part.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.gemini/antigravity-cli/settings.json'), 'json'), { permissions: { allow: ['mine', 'a'] } })
+  assert.deepEqual(plain(readKeys(read(home, '.codex/config.toml'), 'toml')), { tools: ['a'] })
+})
+
 test('no agent installed: all 4 settings files are written, private, with no question', () => {
   const { home, backups } = makeDevice()
   const part = planFor(home, backups, settingsOnly(SETTINGS))
