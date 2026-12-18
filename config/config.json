@@ -4,9 +4,10 @@
       "model": "opus",
       "effortLevel": "high",
       "advisorModel": "opus",
-      "permissions": {"defaultMode": "auto", "allow": ["Bash(gh issue comment:*)", "Bash(kill *)"]},
+      "permissions": {"defaultMode": "auto", "allow": ["Bash(gh issue comment:*)", "Bash(kill *)", "Bash(agent-flow approve:*)"]},
       "worktree": {"baseRef": "head"},
       "sandbox": {"enabled": false},
+      "statusLine": {"type": "command", "command": "~/.local/bin/agent-flow statusline", "padding": 0},
       "theme": "dark-daltonized",
       "tui": "fullscreen",
       "enableWorkflows": true,
@@ -55,12 +56,13 @@
     },
     "antigravity": {
       "enableTerminalSandbox": true,
+      "statusLine": {"type": "command", "command": "~/.local/bin/agent-flow statusline"},
       "allowNonWorkspaceAccess": true,
       "model": "Gemini 4 Neon (XHigh)",
       "permissions": {
         "allow": [
           "command(git grep)", "command(git status)", "command(git worktree)", "command(git ls-files)", "command(grep)",
-          "command(ls)", "command(gh)", "command(agy)", "unsandboxed(agy)"
+          "command(ls)", "command(gh)", "command(agy)", "unsandboxed(agy)", "command(agent-flow)"
         ]
       }
     }
