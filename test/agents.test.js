@@ -879,7 +879,7 @@ test('a plugin that leaves the default is uninstalled; a claimed one already gon
 test('without claude on PATH a claimed plugin that leaves is kept in the claim and named', () => {
   const { home, backups } = makeDevice()
   put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { [VERCEL]: [{ scope: 'user' }] } }) })
-  const part = planFor(home, backups, null, claimedPlugins(VERCEL), { PATH: '/nonexistent' })
+  const part = planFor(home, backups, settingsOnly({}), claimedPlugins(VERCEL), { PATH: '/nonexistent' })
   assert.deepEqual(runsOf(part), [])
   assert.deepEqual(part.state.claudePlugins, { installed: [VERCEL] })
   assert.deepEqual(part.warnings, [`Claude Code not found: plugin ${VERCEL} is uninstalled on a later run`])
@@ -916,4 +916,26 @@ test('plan() carries the plugin claim through, and a left settings file keeps it
   assert.deepEqual(plan({ wanted, root, home, state, backups, env }).next.claudePlugins, { installed: [VERCEL] })
   put(home, { '.claude/settings.json': '{}' })
   assert.deepEqual(plan({ wanted, root, home, state, backups, env }).next.claudePlugins, { installed: [VERCEL] })
+})
+
+test('remove without claude names the command to run by hand for each plugin we installed', () => {
+  const { home, backups } = makeDevice()
+  const { env } = claudeFor(home)
+  const first = planFor(home, backups, withPlugins({ [VERCEL]: true }), NONE, env)
+  apply(first.changes, { home, run: claudeFor(home).run })
+  const part = planFor(home, join(backups, 'later'), null, first.state, { PATH: '/nonexistent' })
+  assert.deepEqual(runsOf(part), [])
+  assert.deepEqual(part.warnings, [`Claude Code is not installed, so plugin ${VERCEL} is not uninstalled: run \`claude plugin uninstall ${VERCEL}\` once it is.`])
+})
+
+test('a device\'s own false entry for a plugin we installed is gone after remove; its other entries stay', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': JSON.stringify({ enabledPlugins: { [VERCEL]: false, 'mine@x': true } }) })
+  const { env, run: runClaude } = claudeFor(home)
+  const first = planFor(home, backups, withPlugins({ [VERCEL]: true }), NONE, env)
+  apply(first.changes, { home, run: runClaude })
+  const second = planFor(home, join(backups, 'later'), null, first.state, env)
+  apply(second.changes, { home, run: runClaude })
+  assert.deepEqual(liveClaude(home).enabledPlugins, { 'mine@x': true })
+  assert.deepEqual(installedOf(home), [])
 })

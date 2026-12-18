@@ -99,9 +99,15 @@ if (command === 'plugin') {
     mkdirSync(dirname(settingsFile), { recursive: true })
     writeFileSync(settingsFile, JSON.stringify(settings, null, 4))
   } else if (verb === 'uninstall') {
-    // Like the real command: an absent plugin is an error. It leaves settings.json and the marketplace as they are.
+    // Like the real command: an absent plugin is an error. It drops its own enabledPlugins entry and keeps the marketplace.
     if (!Object.hasOwn(known.plugins, scopeFlag)) stop(1, 'Plugin ' + scopeFlag + ' is not installed')
     delete known.plugins[scopeFlag]
+    const settingsFile = resolve(dirname(record), '..', 'settings.json')
+    if (existsSync(settingsFile)) {
+      const settings = JSON.parse(readFileSync(settingsFile, 'utf8'))
+      if (settings.enabledPlugins) delete settings.enabledPlugins[scopeFlag]
+      writeFileSync(settingsFile, JSON.stringify(settings, null, 4))
+    }
   } else {
     stop(2, 'unexpected arguments')
   }

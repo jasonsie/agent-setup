@@ -275,6 +275,11 @@ function planPlugins({ id, app, path, wanted, claude, home, env, earlier }) {
     }
   }
   const lacking = (verb, plugin, mine) => {
+    // Removing: the device may never get Claude Code back, so say what to run by hand.
+    if (!claude && !wanted) {
+      result.warnings.push(`${app.name} is not installed, so plugin ${plugin} is not ${verb}ed: run \`claude plugin ${verb} ${plugin}\` once it is.`)
+      return mine
+    }
     if (claude) result.runs.push(step(verb, plugin))
     else result.warnings.push(`${app.name} not found: plugin ${plugin} is ${verb}ed on a later run`)
     return Boolean(claude) || mine
