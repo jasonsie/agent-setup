@@ -18,6 +18,9 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isStringList = value => Array.isArray(value) && value.every(item => typeof item === 'string')
 
+// Installed whole, a plugin keeps its commands, hooks and servers; otherwise only its skills are kept.
+export const isWhole = (plugin) => plugin.install === 'plugin'
+
 function fail(message) {
   throw new ConfigError(message)
 }
@@ -88,7 +91,6 @@ function loadPlugins(plugins, root) {
     if (source === undefined && (tag !== undefined || commit !== undefined || checksum !== undefined)) {
       fail(`plugin "${name}" has a tag, commit or checksum but no source`)
     }
-    // Installed whole, a plugin keeps its commands, hooks and servers; left out, only its skills are kept.
     if (install !== undefined && install !== 'plugin') {
       fail(`plugin "${name}" install is ${JSON.stringify(install)}: the only value is "plugin"`)
     }

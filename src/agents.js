@@ -341,7 +341,7 @@ function commandFile(app, home, env) {
   return folder ? join(resolve(folder), app.mcp.inFolder) : join(home, app.mcp.path)
 }
 
-function findExecutable(name, searchPath = '') {
+export function findExecutable(name, searchPath = '') {
   for (const folder of searchPath.split(delimiter).filter(Boolean)) {
     const path = join(folder, name)
     try {

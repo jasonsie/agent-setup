@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { APPS } from './apps.js'
 import { skillFolders } from './approve.js'
+import { isWhole } from './config.js'
 
 // loadDefault fills `agents` with every agent when a plugin names none: only a shorter list is worth a note.
 const ALL_AGENTS = Object.keys(APPS).length
@@ -48,7 +49,7 @@ function frontmatter(skillFile) {
 // and its manifest's), one of your own (its root is the skill), an outside plugin's skills flattened into its folder.
 function skillsOf(pluginsFolder, name, plugin) {
   const folder = join(pluginsFolder, name)
-  if (plugin.install === 'plugin') return [...skillFolders(folder)]
+  if (isWhole(plugin)) return [...skillFolders(folder)]
   if (!plugin.source) return [[name, folder]]
   return readdirSync(folder, { withFileTypes: true })
     .filter(entry => entry.isDirectory() && existsSync(join(folder, entry.name, 'SKILL.md')))
@@ -62,7 +63,7 @@ export function skillCards(pluginsFolder, plugins) {
     for (const [skill, folder] of skillsOf(pluginsFolder, plugin, entry)) {
       cards.push({
         skill, plugin, ...frontmatter(join(folder, 'SKILL.md')),
-        agents: entry.agents?.length < ALL_AGENTS ? entry.agents : null, whole: entry.install === 'plugin',
+        agents: entry.agents?.length < ALL_AGENTS ? entry.agents : null, whole: isWhole(entry),
       })
     }
   }

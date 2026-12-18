@@ -7,7 +7,10 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fetchPlugin } from '../src/approve.js'
 import { build } from '../src/bundle.js'
+import { treeChecksum } from '../src/files.js'
+import { fakeAgents } from './fakeAgents.js'
 import { fakeClaude, put, snapshot, tempFolder } from './helpers.js'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -31,9 +34,9 @@ function makeSource({ rules = 'rules v1\n', claudeModel = 'opus', extraConfig = 
   return root
 }
 
-async function makeBundle(source, version = '1.0.0') {
+async function makeBundle(source, version = '1.0.0', download) {
   const out = join(tempFolder('bundle'), 'agent-setup.tgz')
-  await build({ root: source, version, out })
+  await build({ root: source, version, out, ...(download && { download }) })
   return out
 }
 
@@ -493,4 +496,134 @@ test('a failed apply puts back a current link that pointed at an absolute path',
     chmodSync(join(device.home, '.claude'), 0o755)
   }
   assert.equal(current(device), old)
+})
+
+// ---- a plugin installed whole
+
+const COMMIT = 'c'.repeat(40)
+const FLOW_HOOKS = { hooks: { Stop: [{ hooks: [{ type: 'command', command: '~/.local/bin/tool hook stop || true' }] }] } }
+
+// An outside plugin `flow` as GitHub would serve it at COMMIT, and the config entry that pins it.
+async function wholePlugin(says) {
+  const work = tempFolder('repo')
+  const top = join(work, `flow-${COMMIT}`)
+  put(top, {
+    '.claude-plugin/plugin.json': JSON.stringify({ name: 'flow', version: '1.0.0' }),
+    '.claude-plugin/marketplace.json': JSON.stringify({ name: 'flow-market', plugins: [{ name: 'flow', source: './' }] }),
+    'bin/tool': `#!/bin/sh\necho "${says}"\n`,
+    'hooks/codex.json': JSON.stringify(FLOW_HOOKS),
+    'skills/a/SKILL.md': '---\nname: a\n---\nText\n',
+  })
+  chmodSync(join(top, 'bin/tool'), 0o755)
+  execFileSync('tar', ['-czf', join(work, 'repo.tgz'), '-C', work, `flow-${COMMIT}`])
+  const download = async () => readFileSync(join(work, 'repo.tgz'))
+  const fetched = join(tempFolder('fetched'), 'flow')
+  await fetchPlugin({ source: 'github:o/flow', commit: COMMIT, into: fetched, download, whole: true })
+  const entry = { source: 'github:o/flow', tag: 'v1', install: 'plugin', commit: COMMIT, checksum: treeChecksum(fetched) }
+  return { download, plugins: { 'house-style': {}, flow: entry } }
+}
+
+async function wholeBundle(says, version) {
+  const { download, plugins } = await wholePlugin(says)
+  return makeBundle(makeSource({ extraConfig: { plugins } }), version, download)
+}
+
+const withAgents = (device, agents) => ({ ...device, path: `${device.path}:${agents.bin}` })
+const runTool = (device) => execFileSync(join(device.home, '.local/bin/tool'), { encoding: 'utf8' }).trim()
+const codexHooks = (device) => JSON.parse(readFileSync(join(device.home, '.codex/hooks.json'), 'utf8'))
+
+test('a whole plugin: agents register it, its command runs, an update registers Codex again, remove takes it all back', async () => {
+  const agents = fakeAgents()
+  const device = withAgents(makeDevice({ npm: false }), agents)
+  const before = snapshot(device.home)
+  const folder = join(share(device), 'current/plugins/flow')
+  const first = agentSetup(device, [], { tool: join(unpack(await wholeBundle('tool v1', '1.0.0')), 'bin/agent-setup.js') })
+  assert.equal(first.code, 0, first.both)
+  assert.deepEqual(agents.calls(), [
+    `claude plugin marketplace add ${folder}`, 'claude plugin install flow@flow-market',
+    'codex plugin marketplace remove flow-market', `codex plugin marketplace add ${folder}`, 'codex plugin add flow@flow-market',
+    `pi install ${folder}`, `agy plugin install ${folder}`,
+  ])
+  assert.doesNotMatch(first.both, /skipped/, 'clearing a name that is not there is not shown')
+  assert.equal(runTool(device), 'tool v1')
+  assert.deepEqual(codexHooks(device), FLOW_HOOKS)
+  assert.ok(!existsSync(join(device.home, '.claude/skills/a')), 'the agent\'s plugin system lists a whole plugin\'s skills')
+  assert.match(stateOf(device).plugins.flow.agents.codex, new RegExp(`^sha256-tree:[0-9a-f]{64} in ${current(device)}$`))
+  agents.forget()
+  for (const words of [[], ['check']]) {
+    const again = agentSetup(device, words)
+    assert.equal(again.code, 0, again.both)
+    assert.match(again.out, /nothing to do/)
+  }
+  assert.deepEqual(agents.calls(), [])
+  const update = agentSetup(device, ['update'], { tool: join(unpack(await wholeBundle('tool v2', '1.1.0')), 'bin/agent-setup.js'), fetched: true })
+  assert.equal(update.code, 0, update.both)
+  assert.deepEqual(agents.calls(), [
+    'codex plugin marketplace remove flow-market', `codex plugin marketplace add ${folder}`, 'codex plugin add flow@flow-market',
+    `agy plugin install ${folder}`,
+  ])
+  assert.equal(runTool(device), 'tool v2')
+  assert.match(stateOf(device).plugins.flow.agents.codex, new RegExp(` in ${current(device)}$`))
+  agents.forget()
+  const removed = agentSetup(device, ['remove'])
+  assert.equal(removed.code, 0, removed.both)
+  assert.equal(agents.calls().length, 6)
+  const after = snapshot(device.home)
+  for (const key of Object.keys(after)) {
+    if (key.startsWith('/.local/state/agent-setup/backups') || (!(key in before) && after[key] === 'dir')) delete after[key]
+  }
+  assert.deepEqual(after, before)
+})
+
+test('--files-only sets up files and links and runs no agent\'s command, on a first run, a check and an update', async () => {
+  const agents = fakeAgents()
+  const device = withAgents(makeDevice({ npm: false }), agents)
+  const tool = join(unpack(await wholeBundle('tool v1', '1.0.0')), 'bin/agent-setup.js')
+  const first = agentSetup(device, ['--files-only'], { tool })
+  assert.equal(first.code, 0, first.both)
+  assert.equal(runTool(device), 'tool v1')
+  assert.deepEqual(codexHooks(device), FLOW_HOOKS)
+  assert.equal(claudeRules(device), 'rules v1\n')
+  const check = agentSetup(device, ['check', '--files-only'])
+  assert.equal(check.code, 0, check.both)
+  assert.match(check.out, /nothing to do/)
+  const update = agentSetup(device, ['update', '--files-only'], { tool: join(unpack(await wholeBundle('tool v2', '1.1.0')), 'bin/agent-setup.js'), fetched: true })
+  assert.equal(update.code, 0, update.both)
+  assert.equal(runTool(device), 'tool v2')
+  assert.deepEqual(agents.calls(), [])
+  assert.equal(stateOf(device).plugins, undefined)
+  const plain = agentSetup(device, ['check'])
+  assert.equal(plain.code, 1, plain.both)
+  assert.match(plain.out, /run {3}.*claude plugin install flow@flow-market/)
+  for (const words of [['remove', '--files-only'], ['plugin', 'check', '--files-only']]) {
+    const refused = agentSetup(device, words)
+    assert.equal(refused.code, 1)
+    assert.match(refused.err, /usage: /)
+  }
+})
+
+test('a plugin command an agent refuses: exit 1, the rest is set up, and the next run registers it', async () => {
+  const agents = fakeAgents()
+  agents.failOn('claude', 'plugin install')
+  const device = withAgents(makeDevice({ npm: false }), agents)
+  const first = agentSetup(device, [], { tool: join(unpack(await wholeBundle('tool v1', '1.0.0')), 'bin/agent-setup.js') })
+  assert.equal(first.code, 1, first.both)
+  assert.match(first.out, /cannot: .*register plugin flow in Claude Code: .*failing on purpose/)
+  assert.equal(runTool(device), 'tool v1')
+  assert.ok(!('claude-code' in stateOf(device).plugins.flow.agents))
+  agents.heal('claude')
+  agents.forget()
+  const second = agentSetup(device, [])
+  assert.equal(second.code, 0, second.both)
+  assert.deepEqual(agents.calls().map((line) => line.split(' ').slice(0, 3).join(' ')), ['claude plugin marketplace', 'claude plugin install'])
+})
+
+test('with an agent missing, a run names it and check exits 0', async () => {
+  const agents = fakeAgents(['claude', 'codex', 'agy'])
+  const device = withAgents(makeDevice({ npm: false }), agents)
+  const first = agentSetup(device, [], { tool: join(unpack(await wholeBundle('tool v1', '1.0.0')), 'bin/agent-setup.js') })
+  assert.equal(first.code, 0, first.both)
+  assert.match(first.both, /Pi: no pi on PATH, so these plugins are not registered or checked in it: flow\./)
+  const check = agentSetup(device, ['check'])
+  assert.equal(check.code, 0, check.both)
 })

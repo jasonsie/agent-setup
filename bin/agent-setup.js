@@ -2,15 +2,16 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, realpathSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { keepEarlierClaims } from '../src/agents.js'
 import { apply } from '../src/apply.js'
 import { approve, checkAll } from '../src/approve.js'
 import { alteredPlugins, build, fetchBundle, readBuild } from '../src/bundle.js'
 import { ConfigError, loadDefault } from '../src/config.js'
-import { freeName, installSelf, linkOnOurPaths, paths, readState, removeSelf, saveState, stamp } from '../src/install.js'
+import { copyName, freeName, installSelf, linkOnOurPaths, paths, readState, removeSelf, saveState, stamp } from '../src/install.js'
 import { plan } from '../src/plan.js'
+import { keepEarlierPluginClaims } from '../src/plugins.js'
 import { waitForEnter } from '../src/prompt.js'
 import { escapeControls } from '../src/scan.js'
 
@@ -20,6 +21,8 @@ const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 // Plugin names, skill names and paths come from text we do not write, so every line is escaped on the way out.
 const say = (line) => console.log(escapeControls(line))
 const complain = (line) => console.error(escapeControls(line))
+// Sets up files and links only, and runs no agent's command: for a machine image built before any agent starts.
+const FILES_ONLY = '--files-only'
 
 function insideInstalledCopy() {
   try {
@@ -38,10 +41,18 @@ function runCommand([program, ...args]) {
 
 const shown = (path) => (path.startsWith(home + sep) ? `~/${relative(home, path)}` : path)
 
-// A command that failed during apply is left, as a path the plan could not do is.
+// A command that failed during apply is left, as a path the plan could not do is. One that was let go is only named.
+const blocking = (failed) => failed.filter(({ change }) => !change.letGo)
+
 function showFailed(failed) {
-  for (const { change, error } of failed) say(`cannot: ${shown(change.path)} - ${change.why}: ${error.message}`)
+  for (const { change, error } of failed) {
+    if (change.quiet) continue
+    say(`${change.letGo ? 'skipped' : 'cannot'}: ${shown(change.path)} - ${change.why}: ${error.message}`)
+  }
 }
+
+// The state never claims what failed: a server or plugin keeps the claim it had before the run.
+const withoutFailed = (next, state, failed) => keepEarlierPluginClaims(keepEarlierClaims(next, state, failed), state, failed)
 
 function show({ changes, left, warnings }) {
   for (const change of changes) {
@@ -52,11 +63,11 @@ function show({ changes, left, warnings }) {
   for (const { path, why } of left) say(`cannot: ${shown(path)} - ${why}`)
 }
 
-function planFor(wanted) {
+function planFor(wanted, { filesOnly = false, copy } = {}) {
   const state = readState(home)
   const backups = join(paths(home).backups, freeName(paths(home).backups, stamp()))
   const env = Object.fromEntries(['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR', 'PATH'].map((name) => [name, process.env[name]]))
-  return { state, result: plan({ wanted, root, home, state, backups, env }) }
+  return { state, result: plan({ wanted, root, home, state, backups, env, filesOnly, copy }) }
 }
 
 // Runs a freshly downloaded bundle with the same words, marked as fetched, and returns its exit code.
@@ -80,8 +91,9 @@ function hintForPath() {
   }
 }
 
-async function setUp(words) {
+async function setUp(words, { filesOnly = false } = {}) {
   const [command = 'apply', version] = words
+  const downloaded = (asked) => runDownloaded(filesOnly ? [...words, FILES_ONLY] : words, asked)
   const fetched = process.env.AGENT_SETUP_FETCHED === '1'
   const inside = insideInstalledCopy()
   const built = readBuild(root)
@@ -91,14 +103,14 @@ async function setUp(words) {
     complain(built ? `plugins differ from the bundle's checksums: ${altered.join(', ')}. Nothing is written.` : 'this is not a bundle. Nothing is written.')
     return 1
   }
-  if (!fetched && command === 'update') return runDownloaded(words, version)
+  if (!fetched && command === 'update') return downloaded(version)
   if (!fetched && !sound) {
     if (command === 'check' && built && inside) {
       complain(`plugins differ from the bundle's checksums: ${altered.join(', ')}`)
       return 1
     }
     // An installed copy puts its own version back; only a copy with no build.json takes the newest.
-    return runDownloaded(words, built && inside ? built.version : undefined)
+    return downloaded(built && inside ? built.version : undefined)
   }
   if (command !== 'check') {
     const why = linkOnOurPaths(home)
@@ -107,7 +119,9 @@ async function setUp(words) {
       return 1
     }
   }
-  const { state, result } = planFor(loadDefault(root))
+  // The copy the device runs after this: the one this runs from, or a new one. A check installs none.
+  const copy = inside ? basename(root) : command === 'check' ? undefined : copyName(home, manifest.version)
+  const { state, result } = planFor(loadDefault(root), { filesOnly, copy })
   show(result)
   const anything = result.changes.length > 0 || result.left.length > 0
   if (command === 'check') {
@@ -118,7 +132,7 @@ async function setUp(words) {
   let code = result.left.length > 0 ? 1 : 0
   let install
   if (!inside) {
-    install = installSelf({ root, home, version: manifest.version })
+    install = installSelf({ root, home, version: manifest.version, name: copy })
     for (const { path, why } of install.left) say(`cannot: ${shown(path)} - ${why}`)
     if (install.left.length > 0) code = 1
   }
@@ -131,8 +145,8 @@ async function setUp(words) {
     return 1
   }
   showFailed(failed)
-  if (failed.length > 0) code = 1
-  const next = keepEarlierClaims(result.next, state, failed)
+  if (blocking(failed).length > 0) code = 1
+  const next = withoutFailed(result.next, state, failed)
   try {
     if (!state || JSON.stringify(state) !== JSON.stringify(next)) saveState(home, next)
   } catch (error) {
@@ -162,8 +176,8 @@ async function remove() {
     return 1
   }
   showFailed(failed)
-  if (result.left.length > 0 || failed.length > 0) {
-    saveState(home, keepEarlierClaims(result.next, state, failed))
+  if (result.left.length > 0 || blocking(failed).length > 0) {
+    saveState(home, withoutFailed(result.next, state, failed))
     complain('some paths were left, so agent-setup stays installed: fix them and run remove again')
     return 1
   }
@@ -197,17 +211,19 @@ async function buildBundle([version = manifest.version, flag, out = 'agent-setup
   return 0
 }
 
-async function main(words) {
+async function main(given) {
   if (process.platform === 'win32') {
     complain('agent-setup runs on macOS and Linux. On Windows, use WSL. Nothing is written.')
     return 1
   }
+  const filesOnly = given.includes(FILES_ONLY)
+  const words = given.filter((word) => word !== FILES_ONLY)
   const [command, ...rest] = words
-  if (command === 'plugin') return plugin(rest)
-  if (command === 'build') return buildBundle(rest)
-  if (command === 'remove') return remove()
-  if ([undefined, 'check', 'update'].includes(command)) return setUp(words)
-  complain('usage: agent-setup [update [version] | check | remove]')
+  if ([undefined, 'check', 'update'].includes(command)) return setUp(words, { filesOnly })
+  if (!filesOnly && command === 'plugin') return plugin(rest)
+  if (!filesOnly && command === 'build') return buildBundle(rest)
+  if (!filesOnly && command === 'remove') return remove()
+  complain(`usage: agent-setup [update [version] | check] [${FILES_ONLY}] | remove`)
   return 1
 }
 

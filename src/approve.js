@@ -5,7 +5,7 @@ import {
 } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
-import { ConfigError, loadDefault } from './config.js'
+import { ConfigError, isWhole, loadDefault } from './config.js'
 import { isLitter, treeChecksum } from './files.js'
 import { escapeControls, scan } from './scan.js'
 
@@ -208,7 +208,6 @@ export async function fetchPlugin({ source, commit, into, download = downloadCom
   }
 }
 
-const isWhole = plugin => plugin.install === 'plugin'
 const isPlainName = value => typeof value === 'string' && SKILL_NAME.test(value)
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value)
 
