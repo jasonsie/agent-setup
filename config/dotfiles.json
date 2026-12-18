@@ -1,5 +1,6 @@
 {
   "ghostty": "~/.config/ghostty",
   "herdr": "~/.config/herdr",
-  "nvim": "~/.config/nvim"
+  "nvim": "~/.config/nvim",
+  "pi-prompts": "~/.pi/agent/prompts"
 }

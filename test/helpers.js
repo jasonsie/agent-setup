@@ -85,6 +85,36 @@ let existing = dirname(file)
 while (!existsSync(existing)) existing = dirname(existing)
 if (!(realpathSync(existing) + sep).startsWith(ALLOWED + sep)) stop(2, 'refusing to write ' + file)
 if (FAILS) stop(1, 'failing on purpose')
+if (command === 'plugin') {
+  // Records an install where Claude Code does, in <config folder>/plugins/installed_plugins.json.
+  const record = join(process.env.CLAUDE_CONFIG_DIR ? resolve(process.env.CLAUDE_CONFIG_DIR) : join(folder, '.claude'), 'plugins', 'installed_plugins.json')
+  const known = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : { version: 2, plugins: {} }
+  if (verb === 'install') {
+    known.plugins[scopeFlag] = [{ scope: 'user' }]
+    // The real command rewrites settings.json itself, in its own formatting.
+    const settingsFile = resolve(dirname(record), '..', 'settings.json')
+    const settings = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {}
+    settings.extraKnownMarketplaces = { ...settings.extraKnownMarketplaces, [scopeFlag.split('@')[1]]: { source: { source: 'github' } } }
+    settings.enabledPlugins = { ...settings.enabledPlugins, [scopeFlag]: true }
+    mkdirSync(dirname(settingsFile), { recursive: true })
+    writeFileSync(settingsFile, JSON.stringify(settings, null, 4))
+  } else if (verb === 'uninstall') {
+    // Like the real command: an absent plugin is an error. It drops its own enabledPlugins entry and keeps the marketplace.
+    if (!Object.hasOwn(known.plugins, scopeFlag)) stop(1, 'Plugin ' + scopeFlag + ' is not installed')
+    delete known.plugins[scopeFlag]
+    const settingsFile = resolve(dirname(record), '..', 'settings.json')
+    if (existsSync(settingsFile)) {
+      const settings = JSON.parse(readFileSync(settingsFile, 'utf8'))
+      if (settings.enabledPlugins) delete settings.enabledPlugins[scopeFlag]
+      writeFileSync(settingsFile, JSON.stringify(settings, null, 4))
+    }
+  } else {
+    stop(2, 'unexpected arguments')
+  }
+  mkdirSync(dirname(record), { recursive: true })
+  writeFileSync(record, JSON.stringify(known, null, 2))
+  process.exit(0)
+}
 if (command !== 'mcp' || scopeFlag !== '-s' || scope !== 'user' || !name) stop(2, 'unexpected arguments')
 const data = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
 const servers = data.mcpServers ?? {}
@@ -105,7 +135,8 @@ writeFileSync(file, JSON.stringify({ ...data, mcpServers: servers }, null, 2))
 const quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`
 
 // A `claude` in its own bin folder that keeps servers as the real one does and refuses, with exit 1, to add a name
-// it already holds or remove one it does not; with `fails`, every call exits 1. Each call's arguments are logged.
+// it already holds or remove one it does not, and records `plugin install` and `plugin uninstall`; with `fails`, every
+// call exits 1. Each call's arguments are logged.
 export function fakeClaude({ fails = false } = {}) {
   const bin = tempFolder('bin')
   const log = join(bin, 'claude.log')

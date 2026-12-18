@@ -1,14 +1,69 @@
 {
   "settings": {
-    "claude-code": {"model": "opus", "effortLevel": "high", "advisorModel": "opus"},
+    "claude-code": {
+      "model": "opus",
+      "effortLevel": "high",
+      "advisorModel": "opus",
+      "permissions": {"defaultMode": "auto", "allow": ["Bash(gh issue comment:*)", "Bash(kill *)"]},
+      "worktree": {"baseRef": "head"},
+      "sandbox": {"enabled": false},
+      "theme": "dark-daltonized",
+      "tui": "fullscreen",
+      "enableWorkflows": true,
+      "agentPushNotifEnabled": true,
+      "switchModelsOnFlag": true,
+      "skillOverrides": {
+        "anthropic-skills:algorithmic-art": "off",
+        "anthropic-skills:theme-factory": "off",
+        "anthropic-skills:web-artifacts-builder": "off",
+        "anthropic-skills:docx": "off",
+        "anthropic-skills:pptx": "off",
+        "anthropic-skills:xlsx": "off",
+        "anthropic-skills:pdf": "off",
+        "anthropic-skills:google-workspace": "off",
+        "anthropic-skills:morning": "off",
+        "anthropic-skills:import-memory": "off",
+        "anthropic-skills:mcp-builder": "off",
+        "anthropic-skills:leetcode-tutor": "off",
+        "anthropic-skills:dsa-after-note": "off"
+      },
+      "enabledPlugins": {"vercel@claude-plugins-official": true, "pyright-lsp@claude-plugins-official": true}
+    },
     "codex": {
       "approval_policy": "on-request",
       "sandbox_mode": "workspace-write",
       "model": "gpt-6-luna",
-      "model_reasoning_effort": "xhigh"
+      "model_reasoning_effort": "xhigh",
+      "tui": {
+        "status_line": ["current-dir", "git-branch", "model-with-reasoning", "codex-version", "context-remaining", "five-hour-limit", "weekly-limit"],
+        "pet": "disabled"
+      },
+      "features": {"hooks": true}
     },
-    "pi": {"defaultProvider": "anthropic", "defaultModel": "claude-opus-5-5"},
-    "antigravity": {"enableTerminalSandbox": true}
+    "pi": {
+      "defaultProvider": "anthropic",
+      "defaultModel": "claude-opus-5-5",
+      "theme": "dark",
+      "compaction": {"enabled": false},
+      "enabledModels": [
+        "openai-codex/gpt-6-astra", "openai-codex/gpt-5.6-terra", "google/gemini-3.1-pro-preview",
+        "google/gemini-3.8-flash", "openai-codex/gpt-5.6-sol", "openai-codex/gpt-5.6-luna",
+        "anthropic/claude-opus-5-5", "anthropic/claude-opus-5"
+      ],
+      "markdown": {"mermaid": "streaming"},
+      "terminal": {"showTerminalProgress": true}
+    },
+    "antigravity": {
+      "enableTerminalSandbox": true,
+      "allowNonWorkspaceAccess": true,
+      "model": "Gemini 4 Neon (XHigh)",
+      "permissions": {
+        "allow": [
+          "command(git grep)", "command(git status)", "command(git worktree)", "command(git ls-files)", "command(grep)",
+          "command(ls)", "command(gh)", "command(agy)", "unsandboxed(agy)"
+        ]
+      }
+    }
   },
   "mcp": {
     "context7": {"command": "npx", "args": ["-y", "@upstash/context7-mcp"]}

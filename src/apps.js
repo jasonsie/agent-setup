@@ -6,6 +6,8 @@ export const APPS = {
     skills: '.claude/skills',
     rules: '.claude/CLAUDE.md',
     settings: { path: '.claude/settings.json', format: 'json' },
+    // Lists that mean "at least these": the device's own entries stay beside the default's.
+    growingLists: ['permissions.allow'],
     // A running Claude Code rewrites ~/.claude.json itself, so its own command edits it. With CLAUDE_CONFIG_DIR set,
     // the command keeps the file in that folder instead.
     mcp: { path: '.claude.json', format: 'json', key: 'mcpServers', viaCommand: true, inFolder: '.claude.json' },
@@ -38,6 +40,7 @@ export const APPS = {
     skills: '.gemini/config/skills',
     rules: '.gemini/GEMINI.md',
     settings: { path: '.gemini/antigravity-cli/settings.json', format: 'json' },
+    growingLists: ['permissions.allow'],
     mcp: { path: '.gemini/config/mcp_config.json', format: 'json', key: 'mcpServers' },
   },
 }
