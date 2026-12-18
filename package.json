@@ -12,6 +12,6 @@
     "agent-setup": "bin/agent-setup.js"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/*.test.js"
   }
 }
