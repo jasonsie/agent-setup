@@ -79,6 +79,7 @@
     },
     "learn": {},
     "herdr": {},
+    "portable-plugin": {},
     "mattpocock-skills": {
       "source": "github:sieener/mattpocock-skills",
       "tag": "mattpocock-skills--v1.3.2-sieener.5",
