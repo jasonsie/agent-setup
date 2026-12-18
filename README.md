@@ -109,6 +109,7 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 |---|---|---|---|
 | `house-style` | 1 | none | writing for people: the company style and its templates |
 | `tutor` | 1 | none | replies that teach the answer; needs `house-style` |
+| `which-skill` | 1 | none | a table of every skill in the bundle, written when the bundle is built; a git checkout holds only its frame |
 | `affaan-m-onboard` | 1 | none | getting to know an unfamiliar repo; needs `python3` |
 | `mattpocock-skills` | 29 | `matt-` | Matt Pocock's engineering skills: grilling a plan, test-first work, PRs |
 | `addyosmani-agent-skills` | 26 | `addy-` | Addy Osmani's production-grade workflows for each phase of building software |
