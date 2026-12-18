@@ -427,3 +427,19 @@ test('claims carried through a files-only run keep their order, so remove still 
   one.run({ root, wanted: without }, { agents, filesOnly: true })
   assert.deepEqual(one.run({ root, wanted: null }, { agents }).calls, ['needy', 'base'].map((name) => `pi remove ${one.folder(name)}`))
 })
+
+test('a command name is never put over a file, an agent\'s command, or a name that differs only in case', () => {
+  const given = wholeDefault()
+  wholePlugin(given.root, 'shadow', { command: 'claude', hooks: null })
+  wholePlugin(given.root, 'upper', { command: 'Tool', hooks: null })
+  given.wanted.plugins.shadow = { source: 'github:x/shadow', install: 'plugin' }
+  given.wanted.plugins.upper = { source: 'github:x/upper', install: 'plugin' }
+  const one = device()
+  put(one.home, { '.local/bin/tool': 'someone else\'s program\n' })
+  const { result } = one.run(given, { agents: fakeAgents() })
+  const why = (path) => result.left.find((item) => item.path === one.at(path))?.why
+  assert.match(why('.local/bin/tool'), /a file we did not make is there/)
+  assert.equal(readFileSync(one.at('.local/bin/tool'), 'utf8'), 'someone else\'s program\n')
+  assert.match(why('.local/bin/claude'), /plugin shadow has a command named claude, which is an agent's/)
+  assert.match(why('.local/bin/Tool'), /command name Tool is taken by plugin flow/)
+})
