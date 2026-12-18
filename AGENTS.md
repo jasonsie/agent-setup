@@ -15,7 +15,7 @@ src/approve.js        plugin approve, plugin check       vendor/smol-toml/
 src/whichSkill.js     the which-skill table, at build
 config/               config.json, dotfiles.json, rules.md
 dotfiles/             the dotfiles, one folder each
-plugins/              house-style/, tutor/, which-skill/, affaan-m-onboard/; outside plugins are fetched by approve and CI, git-ignored
+plugins/              the owner's own skills, one folder each; outside plugins are fetched by approve and CI, git-ignored
 test/                 node:test, one file per area
 ```
 
