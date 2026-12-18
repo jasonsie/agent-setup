@@ -1,11 +1,15 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { planAgents } from './agents.js'
 import { APPS } from './apps.js'
+import { isWhole } from './config.js'
 import { backupPathFor, fingerprint, linkAbove, look, sha256 } from './files.js'
+import { planPlugins } from './plugins.js'
 
 const STATE_VERSION = 1
 const INSTALLED_PLUGINS = '.local/share/agent-setup/current/plugins'
+const COMMANDS = '.local/bin'
+const OWN_COMMAND = 'agent-setup'
 const RULES_MODE = 0o644
 
 // An unreadable path is not worth a warning here; the rules file beside it reports the same trouble.
@@ -25,10 +29,22 @@ function skillNames(root, name, plugin) {
   if (!plugin.source) {
     return existsSync(join(folder, 'SKILL.md')) ? { skills: [{ skill: name, atRoot: true }] } : { missing: join(folder, 'SKILL.md') }
   }
+  // A whole plugin's skills are listed by each agent's own plugin system, so none is linked.
+  if (isWhole(plugin)) return { skills: [] }
   const skills = readdirSync(folder, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(folder, entry.name, 'SKILL.md')))
     .map((entry) => ({ skill: entry.name, atRoot: false }))
   return { skills }
+}
+
+// The programs in a whole plugin's bin/: each becomes a command on the device.
+function commandNames(root, name) {
+  const folder = join(root, 'plugins', name, 'bin')
+  if (!existsSync(folder)) return []
+  return readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && (statSync(join(folder, entry.name)).mode & 0o111) !== 0)
+    .map((entry) => entry.name)
+    .sort()
 }
 
 // What the default asks of the device: files to hold and links to make, by absolute path.
@@ -67,6 +83,16 @@ function collectWanted({ wanted, root, home }, part) {
         } else {
           links.set(path, { target, plugin: name, why: `skill ${skill}` })
         }
+      }
+    }
+    for (const command of isWhole(plugin) ? commandNames(root, name) : []) {
+      const path = join(home, COMMANDS, command)
+      if (command === OWN_COMMAND) {
+        part.left.push({ path, why: `plugin ${name} has a command named ${command}, which is this tool's own` })
+      } else if (links.has(path)) {
+        part.left.push({ path, why: `command name ${command} is taken by plugin ${links.get(path).plugin}` })
+      } else {
+        links.set(path, { target: join(home, INSTALLED_PLUGINS, name, 'bin', command), plugin: name, why: `command ${command} of plugin ${name}` })
       }
     }
   }
@@ -216,15 +242,20 @@ function combine(state, parts) {
   return result
 }
 
-// `env` stands in for process.env, which this module never reads.
-export function plan({ wanted, root, home, state, backups, env = {} }) {
+// `env` stands in for process.env, which this module never reads. With `filesOnly`, no agent's command is run:
+// only files and links are planned. `copy` names the copy of this tool the device will run after this plan.
+export function plan({ wanted, root, home, state, backups, env = {}, filesOnly = false, copy }) {
   if (!backups) throw new Error('plan needs the backups folder that apply will use')
   const known = structuredClone({
     files: state?.files ?? {}, links: state?.links ?? {}, settings: state?.settings ?? {}, mcp: state?.mcp ?? {},
     ...(state?.claudePlugins && { claudePlugins: state.claudePlugins }),
+    ...(state?.plugins && { plugins: state.plugins }), ...(state?.codexHooks && { codexHooks: state.codexHooks }),
   })
+  // An agent's own command rewrites its settings file, so every command comes after every write: the plugins part
+  // is last. Without a PATH no command is found, and what a command would do is written to the agent's file.
   return combine(known, [
     planPlacement({ wanted, root, home, state: known, backups }),
-    planAgents({ wanted, home, state: known, env, backups }),
+    planAgents({ wanted, home, state: known, env: filesOnly ? { ...env, PATH: '' } : env, backups }),
+    planPlugins({ wanted, root, home, state: known, env, backups, filesOnly, copy }),
   ])
 }
