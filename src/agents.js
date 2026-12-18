@@ -18,8 +18,7 @@ function planKeys({ live, wanted, claimed, path }) {
     if (present && holds(live[key], value)) {
       if (isClaimed) result.keys[key] = value
     } else {
-      const next = isObject(value) && isObject(live[key]) ? { ...live[key], ...value } : value
-      result.edits.push({ at: [key], value: next })
+      result.edits.push(...editsFor(key, value, live[key]))
       result.keys[key] = value
     }
     if (result.keys[key] === undefined) continue
@@ -33,6 +32,15 @@ function planKeys({ live, wanted, claimed, path }) {
     else result.left.push({ path, why: `${key}: changed since agent-setup set it; left as it is` })
   }
   return result
+}
+
+// An object that is already there is edited one field at a time, so its other fields, and the tables inside it, stay
+// as they are. Anything else is written whole.
+function editsFor(key, value, live) {
+  if (!isObject(value) || !isObject(live)) return [{ at: [key], value }]
+  return Object.entries(value)
+    .filter(([field, wantedField]) => !(Object.hasOwn(live, field) && holds(live[field], wantedField)))
+    .map(([field, wantedField]) => ({ at: [key, field], value: wantedField }))
 }
 
 // An object goes back field by field, so fields the device added since stay. Anything else goes back whole, and only if untouched.

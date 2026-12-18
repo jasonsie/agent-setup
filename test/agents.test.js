@@ -17,6 +17,7 @@ const SETTINGS = {
   antigravity: { enableTerminalSandbox: true },
 }
 const run = () => {}
+const plain = (data) => JSON.parse(JSON.stringify(data))
 const read = (home, path) => readFileSync(join(home, path), 'utf8')
 const planFor = (home, backups, wanted, state = NONE, env = {}) => planAgents({ wanted, home, state, env, backups })
 const settingsOnly = (settings) => ({ settings, mcp: {} })
@@ -29,6 +30,51 @@ test('Codex keeps its [tui] table; a differing approval_policy and model take th
   const live = JSON.parse(JSON.stringify(readKeys(read(home, '.codex/config.toml'), 'toml')))
   assert.deepEqual(live, { approval_policy: 'on-request', model: 'gpt-6-luna', tui: { theme: 'dark' } })
   assert.match(read(home, '.codex/config.toml'), /\[tui\]\ntheme = "dark"/)
+})
+
+const TUI = { status_line: ['current-dir', 'git-branch'], pet: 'disabled' }
+
+test('Codex [tui] with a sub-table: status_line and pet are set in [tui], the sub-table is untouched', () => {
+  const { home, backups } = makeDevice()
+  const before = 'model = "x"\n\n[tui]\ntheme = "dark"\n\n[tui.model_availability_nux]\n"gpt-6" = 2\n'
+  put(home, { '.codex/config.toml': before })
+  const part = planFor(home, backups, settingsOnly({ codex: { tui: TUI } }))
+  apply(part.changes, { home, run })
+  const text = read(home, '.codex/config.toml')
+  assert.ok(text.includes('[tui.model_availability_nux]\n"gpt-6" = 2\n'))
+  assert.deepEqual(plain(readKeys(text, 'toml')), {
+    model: 'x', tui: { theme: 'dark', ...TUI, model_availability_nux: { 'gpt-6': 2 } },
+  })
+  assert.deepEqual(planFor(home, backups, settingsOnly({ codex: { tui: TUI } }), part.state).changes, [])
+})
+
+test('an object value is written field by field: held fields are not edited, a missing key is written whole', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.pi/agent/settings.json': '{"compaction":{"enabled":false,"keep":3}}' })
+  const wanted = settingsOnly({ pi: { compaction: { enabled: false, reserve: 9 }, markdown: { mermaid: 'streaming' } } })
+  const part = planFor(home, backups, wanted)
+  apply(part.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.pi/agent/settings.json'), 'json'), {
+    compaction: { enabled: false, keep: 3, reserve: 9 }, markdown: { mermaid: 'streaming' },
+  })
+})
+
+test('enabledPlugins keeps the device\'s entries and gains ours', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"enabledPlugins":{"mine@other":true}}' })
+  const part = planFor(home, backups, settingsOnly({ 'claude-code': { enabledPlugins: { 'vercel@claude-plugins-official': true } } }))
+  apply(part.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.claude/settings.json'), 'json'), {
+    enabledPlugins: { 'mine@other': true, 'vercel@claude-plugins-official': true },
+  })
+})
+
+test('Pi\'s enabledModels is replaced whole: it is not a growing list', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.pi/agent/settings.json': '{"enabledModels":["mine","a"]}' })
+  const part = planFor(home, backups, settingsOnly({ pi: { enabledModels: ['a', 'b'] } }))
+  apply(part.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.pi/agent/settings.json'), 'json'), { enabledModels: ['a', 'b'] })
 })
 
 test('no agent installed: all 4 settings files are written, private, with no question', () => {
@@ -154,7 +200,6 @@ test('a Codex table key that leaves the default is given back, not left', () => 
 
 const CONTEXT7 = { command: 'npx', args: ['-y', '@upstash/context7-mcp'] }
 const withServer = (settings = {}) => ({ settings, mcp: { context7: CONTEXT7 } })
-const plain = (data) => JSON.parse(JSON.stringify(data))
 
 // The shared fake `claude`, on a PATH whose first folder is missing, run with this home and any extra variables.
 function claudeFor(home, extra = {}) {
