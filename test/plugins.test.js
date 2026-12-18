@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { keepEarlierClaims } from '../src/agents.js'
@@ -9,7 +9,7 @@ import { treeChecksum } from '../src/files.js'
 import { plan } from '../src/plan.js'
 import { keepEarlierPluginClaims } from '../src/plugins.js'
 import { fakeAgents } from './fakeAgents.js'
-import { makeDefault, makeDevice, put, runnable } from './helpers.js'
+import { fakeClaude, makeDefault, makeDevice, put, runnable } from './helpers.js'
 
 const group = (command, extra = {}) => ({ ...extra, hooks: [{ type: 'command', command }] })
 const FLOW_HOOKS = { hooks: { PreToolUse: [group('~/.local/bin/tool hook pre || true', { matcher: 'Edit|Write|Bash' })], Stop: [group('~/.local/bin/tool hook stop || true')] } }
@@ -288,6 +288,26 @@ test('with filesOnly no command runs: links and the hook file are written, and w
   assert.deepEqual(again.state.plugins, registered.state.plugins)
   delete given.wanted.plugins.flow
   assert.deepEqual(fresh.run(given, { agents, filesOnly: true }).state.plugins, registered.state.plugins)
+})
+
+// The cloud runs --files-only on fresh containers only; on a device set up with claude's own command, the servers
+// it registered are in the same file, so a files-only run finds them there and changes nothing.
+test('with filesOnly, servers claude registered stay as they are, and stay claimed', () => {
+  const { root, wanted } = makeDefault({ tutor: {} })
+  wanted.mcp = { context7: { command: 'npx', args: ['-y', 'context7'] } }
+  const { home, backups } = makeDevice()
+  const claude = fakeClaude()
+  const env = { PATH: `${claude.bin}:/usr/bin:/bin`, HOME: home }
+  const run = (argv) => execFileSync(argv[0], argv.slice(1), { env, stdio: 'pipe' })
+  const first = plan({ wanted, root, home, state: undefined, backups: join(backups, '1'), env })
+  assert.ok(first.changes.some((change) => change.do === 'run' && change.argv.includes('mcp')))
+  apply(first.changes, { home, run })
+  const servers = () => JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8')).mcpServers
+  const before = servers()
+  const filesOnly = plan({ wanted, root, home, state: first.next, backups: join(backups, '2'), env, filesOnly: true })
+  assert.deepEqual([filesOnly.changes, filesOnly.left], [[], []])
+  assert.deepEqual(filesOnly.next.mcp, first.next.mcp)
+  assert.deepEqual(servers(), before)
 })
 
 test('a plugin that cannot be read from the copy keeps what the device holds for it', () => {
