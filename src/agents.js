@@ -26,8 +26,9 @@ const isGrowing = (grows, field, value) => grows?.has(field) && Array.isArray(va
 
 // Edits one object key field by field, and says what to claim: a growing list is claimed only as the members this
 // tool added. The device's own members stay, and a member that left the default goes only if we added it.
-function planObject(key, wanted, live, claimedKey, grows) {
+function planObject(key, wanted, live, claimedKey, before, grows) {
   const edits = []
+  const left = []
   const mine = {}
   for (const [field, value] of Object.entries(wanted)) {
     const here = live[field]
@@ -48,7 +49,14 @@ function planObject(key, wanted, live, claimedKey, grows) {
     mine[field] = [...earlier.filter((member) => has(value, member) && has(here, member)), ...missing]
     if (kept.length !== here.length || missing.length) edits.push({ at: [key, field], value: [...kept, ...missing] })
   }
-  return { edits, mine }
+  // A field we set that the default no longer lists goes back, as a whole key does.
+  for (const [field, was] of Object.entries(isObject(claimedKey) ? claimedKey : {})) {
+    if (Object.hasOwn(wanted, field)) continue
+    const given = giveBackField(key, field, live, was, before, grows)
+    if (given.edit) edits.push(given.edit)
+    if (given.changed) left.push(`${key}.${field}`)
+  }
+  return { edits, mine, left }
 }
 
 // Sets what the default lists, and gives back what this tool set earlier and the default no longer lists.
@@ -60,8 +68,10 @@ function planKeys({ live, wanted, claimed, path, growingLists = [] }) {
     const isClaimed = Object.hasOwn(claimed.keys, key)
     const present = Object.hasOwn(live, key)
     if (isObject(value) && isObject(live[key])) {
-      const { edits, mine } = planObject(key, value, live[key], claimed.keys[key], growing[key])
+      const beforeKey = isObject(claimedWas[key]) ? claimedWas[key] : {}
+      const { edits, mine, left } = planObject(key, value, live[key], claimed.keys[key], beforeKey, growing[key])
       result.edits.push(...edits)
+      result.left.push(...left.map((name) => changedSince(path, name)))
       if (edits.length || isClaimed) result.keys[key] = mine
     } else if (present && holds(live[key], value)) {
       if (isClaimed) result.keys[key] = value
@@ -75,55 +85,53 @@ function planKeys({ live, wanted, claimed, path, growingLists = [] }) {
   }
   for (const [key, mine] of Object.entries(claimed.keys)) {
     if (Object.hasOwn(wanted, key) || !Object.hasOwn(live, key)) continue
-    const given = giveBack(key, live[key], mine, claimedWas, growing[key])
-    if (given) result.edits.push(...given)
-    else result.left.push({ path, why: `${key}: changed since agent-setup set it; left as it is` })
+    const { edits, left } = giveBack(key, live[key], mine, claimedWas, growing[key])
+    result.edits.push(...edits)
+    result.left.push(...left.map((name) => changedSince(path, name)))
   }
   return result
 }
 
-// Still what we wrote. A growing list only has to be a list: the device may have added to it or taken from it.
-function stillMine(live, mine, grows) {
-  if (!grows || !isObject(mine) || !isObject(live)) return holds(live, mine)
-  return Object.entries(mine).every(([field, value]) => (isGrowing(grows, field, value)
-    ? !Object.hasOwn(live, field) || Array.isArray(live[field])
-    : Object.hasOwn(live, field) && holds(live[field], value)))
-}
+const changedSince = (path, name) => ({ path, why: `${name}: changed since agent-setup set it; left as it is` })
 
-// An object goes back field by field, so fields the device added since stay; a growing list loses only our members.
-// Anything else goes back whole, and only if untouched.
-function giveBack(key, live, mine, claimedWas, grows) {
-  if (!stillMine(live, mine, grows)) return undefined
-  const hadIt = Object.hasOwn(claimedWas, key)
-  const before = hadIt ? claimedWas[key] : undefined
-  const byField = isObject(live) && isObject(mine) && (hadIt ? isObject(before) : Boolean(grows))
-  if (byField) return giveBackFields(key, live, mine, before ?? {}, grows, hadIt)
-  // `holds` both ways, not isDeepStrictEqual: a TOML table has no prototype, and is still equal.
-  if (!holds(live, mine) || !holds(mine, live)) return undefined
-  return [hadIt ? { at: [key], value: before } : { at: [key], remove: true }]
-}
-
-function giveBackFields(key, live, mine, before, grows, hadIt) {
-  const edits = []
-  const leftOver = new Set(Object.keys(live))
-  for (const [field, value] of Object.entries(mine)) {
-    if (!isGrowing(grows, field, value)) {
-      leftOver.delete(field)
-      edits.push(Object.hasOwn(before, field) ? { at: [key, field], value: before[field] } : { at: [key, field], remove: true })
-      continue
-    }
-    if (!Array.isArray(live[field])) continue
-    const kept = live[field].filter((member) => !has(value, member))
-    if (kept.length === live[field].length) continue
-    if (kept.length === 0 && !Object.hasOwn(before, field)) {
-      leftOver.delete(field)
-      edits.push({ at: [key, field], remove: true })
-    } else {
-      edits.push({ at: [key, field], value: kept })
-    }
+// What one field we set goes back to. A growing list loses only our members; anything else goes back only if the device
+// has not changed it. `changed` means the device did, so the field is left.
+function giveBackField(key, field, live, mine, before, grows) {
+  if (!Object.hasOwn(live, field)) return {}
+  const had = Object.hasOwn(before, field)
+  const at = [key, field]
+  if (isGrowing(grows, field, mine)) {
+    if (!Array.isArray(live[field])) return { changed: true }
+    const kept = live[field].filter((member) => !has(mine, member))
+    if (kept.length === live[field].length) return {}
+    if (had && !Array.isArray(before[field])) return { edit: { at, value: before[field] } }
+    if (kept.length === 0 && !had) return { edit: { at, remove: true }, removed: true }
+    return { edit: { at, value: kept } }
   }
-  // Nothing of the device's is left in a key we made: take the key away rather than leave it empty.
-  return !hadIt && leftOver.size === 0 ? [{ at: [key], remove: true }] : edits
+  if (!holds(live[field], mine)) return { changed: true }
+  return had ? { edit: { at, value: before[field] } } : { edit: { at, remove: true }, removed: true }
+}
+
+// An object goes back field by field, so fields the device added since stay. Anything else goes back whole, and only
+// if untouched. A key we made is taken away once nothing of the device's is left in it.
+function giveBack(key, live, mine, claimedWas, grows) {
+  const hadIt = Object.hasOwn(claimedWas, key)
+  const before = claimedWas[key]
+  if (isObject(live) && isObject(mine) && (!hadIt || isObject(before))) {
+    const edits = []
+    const left = []
+    const leftOver = new Set(Object.keys(live))
+    for (const [field, value] of Object.entries(mine)) {
+      const given = giveBackField(key, field, live, value, hadIt ? before : {}, grows)
+      if (given.edit) edits.push(given.edit)
+      if (given.removed) leftOver.delete(field)
+      if (given.changed) left.push(`${key}.${field}`)
+    }
+    return !hadIt && leftOver.size === 0 ? { edits: [{ at: [key], remove: true }], left } : { edits, left }
+  }
+  // `holds` both ways, not isDeepStrictEqual: a TOML table has no prototype, and is still equal.
+  if (!holds(live, mine) || !holds(mine, live)) return { edits: [], left: [key] }
+  return { edits: [hadIt ? { at: [key], value: before } : { at: [key], remove: true }], left: [] }
 }
 
 const serverArgv = (claude, name, { command, args }) => [claude, 'mcp', 'add', '-s', 'user', name, '--', command, ...(args ?? [])]

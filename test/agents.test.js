@@ -170,6 +170,80 @@ test('the list is only grown where the agent names it: Antigravity\'s allow list
   assert.deepEqual(plain(readKeys(read(home, '.codex/config.toml'), 'toml')), { tools: ['a'] })
 })
 
+const OVERRIDES = { 'anthropic-skills:pdf': 'off', 'anthropic-skills:docx': 'off' }
+const overriding = (skillOverrides) => settingsOnly({ 'claude-code': { skillOverrides } })
+const liveClaude = (home) => readKeys(read(home, '.claude/settings.json'), 'json')
+
+test('keys created whole give back our fields once the device added its own', () => {
+  const { home, backups } = makeDevice()
+  const wanted = settingsOnly({ 'claude-code': { skillOverrides: OVERRIDES, enabledPlugins: { 'a@m': true } } })
+  const first = planFor(home, backups, wanted)
+  apply(first.changes, { home, run })
+  put(home, { '.claude/settings.json': JSON.stringify({
+    skillOverrides: { ...OVERRIDES, 'other:thing': 'off' }, enabledPlugins: { 'a@m': true, 'foo@x': true },
+  }) })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(liveClaude(home), { skillOverrides: { 'other:thing': 'off' }, enabledPlugins: { 'foo@x': true } })
+  assert.deepEqual(second.left, [])
+})
+
+test('a field the device changed is left and named; the other fields of the key still go back', () => {
+  const { home, backups } = makeDevice()
+  const first = planFor(home, backups, overriding(OVERRIDES))
+  apply(first.changes, { home, run })
+  put(home, { '.claude/settings.json': JSON.stringify({ skillOverrides: { 'anthropic-skills:pdf': 'on', 'anthropic-skills:docx': 'off' } }) })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(liveClaude(home), { skillOverrides: { 'anthropic-skills:pdf': 'on' } })
+  assert.equal(second.left.length, 1)
+  assert.match(second.left[0].why, /skillOverrides\.anthropic-skills:pdf: changed since agent-setup set it/)
+})
+
+test('a field that leaves the default while its key stays is given back; the device\'s fields stay', () => {
+  const { home, backups } = makeDevice()
+  const first = planFor(home, backups, overriding(OVERRIDES))
+  apply(first.changes, { home, run })
+  put(home, { '.claude/settings.json': JSON.stringify({ skillOverrides: { ...OVERRIDES, 'other:thing': 'off' } }) })
+  const second = planFor(home, join(backups, 'later'), overriding({ 'anthropic-skills:docx': 'off' }), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(liveClaude(home), { skillOverrides: { 'anthropic-skills:docx': 'off', 'other:thing': 'off' } })
+  assert.deepEqual(second.left, [])
+  assert.deepEqual(second.state.settings['claude-code'].keys, { skillOverrides: { 'anthropic-skills:docx': 'off' } })
+  assert.deepEqual(planFor(home, backups, overriding({ 'anthropic-skills:docx': 'off' }), second.state).changes, [])
+})
+
+test('an enabledPlugins entry that leaves the default goes back to what the device had', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"enabledPlugins":{"a@m":false}}' })
+  const first = planFor(home, backups, withPlugins({ 'a@m': true, 'b@m': true }))
+  apply(first.changes, { home, run })
+  const second = planFor(home, join(backups, 'later'), withPlugins({ 'b@m': true }), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(liveClaude(home), { enabledPlugins: { 'a@m': false, 'b@m': true } })
+})
+
+test('the allow field leaving the default, with defaultMode staying, removes only our rules', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"permissions":{"allow":["Mine"]}}' })
+  const first = planFor(home, backups, allowing('A', 'B'))
+  apply(first.changes, { home, run })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({ 'claude-code': { permissions: { defaultMode: 'auto' } } }), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(liveClaude(home), { permissions: { defaultMode: 'auto', allow: ['Mine'] } })
+  assert.deepEqual(second.state.settings['claude-code'].keys, { permissions: { defaultMode: 'auto' } })
+})
+
+test('a growing field that was not a list before comes back as it was', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/settings.json': '{"permissions":{"allow":"Mine"}}' })
+  const first = planFor(home, backups, allowing('A'))
+  apply(first.changes, { home, run })
+  const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
+  apply(second.changes, { home, run })
+  assert.deepEqual(liveClaude(home), { permissions: { allow: 'Mine' } })
+})
+
 test('no agent installed: all 4 settings files are written, private, with no question', () => {
   const { home, backups } = makeDevice()
   const part = planFor(home, backups, settingsOnly(SETTINGS))
@@ -550,15 +624,15 @@ test('giving back an object key returns the fields we set and keeps the ones the
   assert.deepEqual(second.left, [])
 })
 
-test('an object key that was absent comes back only if live equals what we wrote; else it is left', () => {
+test('an object key we created whole gives back our fields and keeps the one the device added', () => {
   const { home, backups } = makeDevice()
   const first = planFor(home, backups, settingsOnly({ pi: { packages: { a: 9 } } }))
   apply(first.changes, { home, run })
   put(home, { '.pi/agent/settings.json': '{"packages":{"a":9,"c":3}}' })
   const second = planFor(home, join(backups, 'later'), settingsOnly({}), first.state)
-  assert.deepEqual(second.changes, [])
-  assert.equal(second.left.length, 1)
-  assert.match(second.left[0].why, /packages/)
+  apply(second.changes, { home, run })
+  assert.deepEqual(readKeys(read(home, '.pi/agent/settings.json'), 'json'), { packages: { c: 3 } })
+  assert.deepEqual(second.left, [])
 })
 
 const claimedPi = { settings: {}, mcp: { pi: { path: '.pi/agent/mcp.json', servers: { context7: CONTEXT7 } } } }
@@ -675,7 +749,7 @@ test('an enabled plugin that is not installed is installed by claude\'s own comm
   assert.deepEqual(installedOf(home), [VERCEL])
   const live = readKeys(read(home, '.claude/settings.json'), 'json')
   assert.deepEqual(live.enabledPlugins, { [VERCEL]: true, [PYRIGHT]: false })
-  assert.deepEqual(planFor(home, backups, withPlugins({ [VERCEL]: true }), part.state, env).changes, [])
+  assert.deepEqual(planFor(home, backups, withPlugins({ [VERCEL]: true, [PYRIGHT]: false }), part.state, env).changes, [])
 })
 
 test('an installed plugin is not installed again; the record is read from CLAUDE_CONFIG_DIR when it is set', () => {
