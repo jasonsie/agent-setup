@@ -27,7 +27,7 @@ owns the panes and knows which agent runs in each, and its CLI lets one agent sp
 another agent there, prompt it, wait on it and read its output. Herdr itself, its integrations and
 `~/.config/herdr/config.toml` are set up by hand on each Mac: Herdr owns those files, and not
 every Mac runs it. agent-flow adds the `herdr-title` hook, which labels each
-agent's row in Herdr's sidebar (its `SKILL.md` has the sidebar lines).
+agent's row in Herdr's sidebar (the `herdr-title` skill has the sidebar lines).
 
 - **Integrations:** `herdr integration install pi`, then `claude`, `codex` and
   `antigravity-cli`. Pi's is an extension, `~/.pi/agent/extensions/herdr-agent-state.ts`, that
@@ -35,7 +35,7 @@ agent's row in Herdr's sidebar (its `SKILL.md` has the sidebar lines).
   other three are a hook script plus Herdr's own entries in the CLI's hook file (Codex also gets
   `[features] hooks = true` in `config.toml`, and asks for the hook's approval in `/hooks`). They
   report the session, so a pane comes back in it after a server restart; Herdr still reads those
-  three CLIs' state off the screen. agent-setup appends its own Codex hooks to
+  three CLIs' state off the screen. agent-setup appends the Codex hooks of installed plugins to
   `~/.codex/hooks.json` and leaves Herdr's entries alone. `herdr integration status` lists them and
   their versions; `herdr integration uninstall <cli>` takes one out.
 - **Upgrade:** `brew upgrade herdr`, then install the integrations again so their versions match
