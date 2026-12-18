@@ -375,15 +375,34 @@ test('an agent off PATH for a run keeps its claim: once back it registers afresh
   const away = one.run(given, { agents: withoutPi })
   assert.equal(away.state.plugins.flow.agents.pi, '?flow-market')
   const back = one.run(given, { agents })
-  assert.deepEqual(back.calls, [`pi remove ${F}`, `pi install ${F}`])
+  // Registered again over what may be there: an uninstall would take the plugin's own data too.
+  assert.deepEqual(back.calls, [`pi install ${F}`])
   assert.equal(back.state.plugins.flow.agents.pi, sumOf(given.root, 'flow'))
   given.wanted.plugins.flow.agents = ['claude-code', 'codex', 'antigravity']
   const narrowed = one.run(given, { agents: withoutPi })
   assert.ok(narrowed.result.warnings.some((line) => /^Pi: no pi on PATH, so these plugins are not unregistered from it: flow\./.test(line)), narrowed.result.warnings.join('\n'))
   assert.equal(narrowed.state.plugins.flow.agents.pi, '?flow-market')
-  one.run(given, { agents: withoutPi })
+  const removedAway = one.planned({ wanted: null, root: given.root }, { agents: withoutPi })
+  assert.ok(removedAway.warnings.some((line) => /not unregistered from it: flow\. Unregister them by hand once it is back\./.test(line)), removedAway.warnings.join('\n'))
   const removed = one.run({ wanted: null, root: given.root }, { agents })
   assert.ok(removed.calls.includes(`pi remove ${F}`), removed.calls.join('\n'))
+})
+
+test('a dependency unread for one run keeps its place, so remove still lets its dependent go first', () => {
+  const { root, wanted } = makeDefault({})
+  wholePlugin(root, 'base', { command: 'base', hooks: null })
+  wholePlugin(root, 'needy', { command: 'needy', hooks: null, needs: ['base'] })
+  wanted.plugins.base = { source: 'github:x/base', install: 'plugin', agents: ['pi'] }
+  wanted.plugins.needy = { source: 'github:x/needy', install: 'plugin', agents: ['pi'] }
+  const agents = fakeAgents()
+  const one = device()
+  one.run({ root, wanted }, { agents })
+  const manifest = join(root, 'plugins/base/.claude-plugin/marketplace.json')
+  const kept = readFileSync(manifest, 'utf8')
+  rmSync(manifest)
+  one.run({ root, wanted }, { agents })
+  writeFileSync(manifest, kept)
+  assert.deepEqual(one.run({ root, wanted: null }, { agents }).calls, ['needy', 'base'].map((name) => `pi remove ${one.folder(name)}`))
 })
 
 test('a registration under a new marketplace name that fails is tried again from scratch', () => {

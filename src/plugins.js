@@ -105,7 +105,7 @@ function dependenciesFirst(whole) {
   return ordered
 }
 
-function planRegistrations({ whole, unread, state, env, home, filesOnly, copy }, part) {
+function planRegistrations({ whole, unread, state, env, home, filesOnly, copy, removing }, part) {
   const next = {}
   const earlier = state.plugins ?? {}
   const commands = Object.fromEntries(Object.entries(APPS).map(([id, app]) => [id, filesOnly ? undefined : findExecutable(app.command, env.PATH)]))
@@ -143,10 +143,12 @@ function planRegistrations({ whole, unread, state, env, home, filesOnly, copy },
       } else if (!wants) {
         if (had !== undefined) letGo(id, name, 'unregister', registrar.drop(command, { ...plugin, marketplace: from }))
       } else if (had === undefined || isUnchecked(had) || from !== marketplace) {
-        if (had !== undefined) letGo(id, name, 'unregister', registrar.drop(command, { ...plugin, marketplace: from }))
+        // Under the same name the registration is made again over what may be there: an uninstall would also take
+        // the plugin's own data away.
+        if (had !== undefined && from !== marketplace) letGo(id, name, 'unregister', registrar.drop(command, { ...plugin, marketplace: from }))
         // A name the agent already holds from another source would be refused, or would keep that source's files.
         // On a fresh device there is nothing to clear, so its failure is not shown.
-        if (from !== marketplace) letGo(id, name, 'clear the name for', registrar.clear?.(command, plugin) ?? [], { quiet: true })
+        letGo(id, name, 'clear the name for', registrar.clear?.(command, plugin) ?? [], { quiet: true })
         const adds = registrar.add(command, plugin)
         const drops = registrar.drop(command, plugin).reverse()
         adds.forEach((argv, index) => run(id, name, 'register', argv, { undo: drops[index] }))
@@ -182,20 +184,24 @@ function planRegistrations({ whole, unread, state, env, home, filesOnly, copy },
       notLetGo[id].push(name)
     }
   }
-  // Carried claims keep the order they had, which is the order they were registered in.
+  // Claims keep the order they were registered in, so that a plugin is still unregistered before what it needs.
+  const ordered = {}
   for (const name of Object.keys(earlier)) {
-    if (carried.has(name)) next[name] = carried.get(name)
+    if (carried.has(name)) ordered[name] = carried.get(name)
+    else if (next[name]) ordered[name] = next[name]
   }
+  for (const name of Object.keys(next)) ordered[name] ??= next[name]
   for (const id of Object.keys(APPS)) {
     const { name, command } = APPS[id]
     if (unregistered[id].length > 0) {
       part.warnings.push(`${name}: no ${command} on PATH, so these plugins are not registered or checked in it: ${unregistered[id].join(', ')}. A run that finds it does so.`)
     }
     if (notLetGo[id].length > 0) {
-      part.warnings.push(`${name}: no ${command} on PATH, so these plugins are not unregistered from it: ${notLetGo[id].join(', ')}. A run that finds it does so.`)
+      const after = removing ? 'Unregister them by hand once it is back.' : 'A run that finds it does so.'
+      part.warnings.push(`${name}: no ${command} on PATH, so these plugins are not unregistered from it: ${notLetGo[id].join(', ')}. ${after}`)
     }
   }
-  if (Object.keys(next).length > 0) part.state.plugins = next
+  if (Object.keys(ordered).length > 0) part.state.plugins = ordered
 }
 
 // A plugin's own Codex hooks would lose their trust at each update of the plugin, so they go in ~/.codex/hooks.json,
@@ -265,7 +271,7 @@ export function planPlugins({ wanted, root, home, state, env = {}, backups, file
   const part = { changes: [], left: [], warnings: [], state: {} }
   const { whole, unread } = readWhole({ wanted, root, home }, part)
   planCodexHooks({ whole, unread, state, home, backups }, part)
-  planRegistrations({ whole, unread, state, env, home, filesOnly, copy }, part)
+  planRegistrations({ whole, unread, state, env, home, filesOnly, copy, removing: !wanted }, part)
   return part
 }
 

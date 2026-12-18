@@ -93,7 +93,7 @@ function collectWanted({ wanted, root, home }, part) {
       // Two names that differ only in case are one file on a disk that ignores case.
       const taken = commandsTaken.get(command.toLowerCase())
       if (RESERVED_COMMANDS.has(command.toLowerCase())) {
-        part.left.push({ path, why: `plugin ${name} has a command named ${command}, which is ${command === OWN_COMMAND ? "this tool's own" : "an agent's"}` })
+        part.left.push({ path, why: `plugin ${name} has a command named ${command}, which is ${command.toLowerCase() === OWN_COMMAND ? "this tool's own" : "an agent's"}` })
       } else if (taken) {
         part.left.push({ path, why: `command name ${command} is taken by plugin ${taken}` })
       } else {
