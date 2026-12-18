@@ -231,27 +231,36 @@ function serversSection(id, app, path, wanted, state, claude) {
   }
 }
 
-// The plugins Claude Code has installed, by id. A missing or unreadable record means none.
+// The ids of the plugins Claude Code has installed for the user. A missing or unreadable record means none.
 function installedPlugins(app, home, env) {
   const folder = env[app.folder.variable] ? resolve(env[app.folder.variable]) : join(home, app.folder.path)
   try {
-    const plugins = JSON.parse(readFileSync(join(folder, 'plugins', 'installed_plugins.json'), 'utf8')).plugins
-    return isObject(plugins) ? plugins : {}
+    const { plugins } = JSON.parse(readFileSync(join(folder, 'plugins', 'installed_plugins.json'), 'utf8'))
+    const atUser = ([, installs]) => Array.isArray(installs) && installs.some((install) => install?.scope === 'user')
+    return new Set(Object.entries(isObject(plugins) ? plugins : {}).filter(atUser).map(([plugin]) => plugin))
   } catch {
-    return {}
+    return new Set()
   }
 }
 
-// `enabledPlugins` alone installs nothing, so Claude Code's own command installs each enabled plugin it lacks.
+// `enabledPlugins` alone installs nothing, so Claude Code's own command installs each enabled plugin it lacks. Without
+// the command, the pending installs are named.
 function planInstalls({ id, app, path, wanted, claude, home, env }) {
-  if (!claude || id !== 'claude-code' || !isObject(wanted?.settings?.[id]?.enabledPlugins)) return []
+  const result = { runs: [], warnings: [] }
+  if (id !== 'claude-code' || !isObject(wanted?.settings?.[id]?.enabledPlugins)) return result
   const installed = installedPlugins(app, home, env)
-  return Object.entries(wanted.settings[id].enabledPlugins)
-    .filter(([plugin, enabled]) => enabled === true && !Object.hasOwn(installed, plugin))
-    .map(([plugin]) => ({
+  for (const [plugin, enabled] of Object.entries(wanted.settings[id].enabledPlugins)) {
+    if (enabled !== true || installed.has(plugin)) continue
+    if (!claude) {
+      result.warnings.push(`${app.name} not found: plugin ${plugin} is installed on a later run`)
+      continue
+    }
+    result.runs.push({
       do: 'run', path, why: `install plugin ${plugin} for ${app.name}`, asks: false,
       argv: [claude, 'plugin', 'install', plugin], undo: [claude, 'plugin', 'uninstall', plugin],
-    }))
+    })
+  }
+  return result
 }
 
 function settingsSection(id, app, path, wanted, state, install) {
@@ -264,7 +273,7 @@ function settingsSection(id, app, path, wanted, state, install) {
       const entry = Object.keys(keys).length
         ? { path: app.settings.path, format: app.settings.format, keys, ...(Object.keys(was).length && { was }) }
         : undefined
-      return { id, kind: 'settings', edits, runs: install(), left, warnings: [], settings: entry }
+      return { id, kind: 'settings', edits, ...install(), left, settings: entry }
     },
     created: () => Boolean(state.settings[id]?.created),
     carry(next) {

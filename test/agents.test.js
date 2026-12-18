@@ -754,12 +754,12 @@ test('an enabled plugin that is not installed is installed by claude\'s own comm
 
 test('an installed plugin is not installed again; the record is read from CLAUDE_CONFIG_DIR when it is set', () => {
   const { home, backups } = makeDevice()
-  put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { [VERCEL]: [{}] } }) })
+  put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { [VERCEL]: [{ scope: 'user' }] } }) })
   const { env } = claudeFor(home)
   const wanted = withPlugins({ [VERCEL]: true, [PYRIGHT]: true })
   assert.deepEqual(runsOf(planFor(home, backups, wanted, NONE, env)).map((change) => change.argv.at(-1)), [PYRIGHT])
   const folder = tempFolder('claude folder')
-  put(folder, { 'plugins/installed_plugins.json': JSON.stringify({ plugins: { [PYRIGHT]: [{}] } }) })
+  put(folder, { 'plugins/installed_plugins.json': JSON.stringify({ plugins: { [PYRIGHT]: [{ scope: 'user' }] } }) })
   const elsewhere = { ...env, CLAUDE_CONFIG_DIR: folder }
   assert.deepEqual(runsOf(planFor(home, backups, wanted, NONE, elsewhere)).map((change) => change.argv.at(-1)), [VERCEL])
 })
@@ -773,13 +773,21 @@ test('a missing or unreadable install record means nothing is installed', () => 
   assert.equal(runsOf(planFor(home, backups, withPlugins({ [VERCEL]: true }), NONE, env)).length, 1)
 })
 
-test('without claude on PATH the key is written and nothing runs, with no error', () => {
+test('a plugin installed only for a project is not installed for the user', () => {
   const { home, backups } = makeDevice()
-  const part = planFor(home, backups, withPlugins({ [VERCEL]: true }), NONE, { PATH: '/nonexistent' })
+  put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { [VERCEL]: [{ scope: 'project' }, { scope: 'local' }] } }) })
+  const { env } = claudeFor(home)
+  assert.equal(runsOf(planFor(home, backups, withPlugins({ [VERCEL]: true }), NONE, env)).length, 1)
+})
+
+test('without claude on PATH the key is written, nothing runs, and each pending install is named', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { [PYRIGHT]: [{ scope: 'user' }] } }) })
+  const part = planFor(home, backups, withPlugins({ [VERCEL]: true, [PYRIGHT]: true, other: false }), NONE, { PATH: '/nonexistent' })
   assert.deepEqual(runsOf(part), [])
-  assert.deepEqual(part.warnings, [])
+  assert.deepEqual(part.warnings, [`Claude Code not found: plugin ${VERCEL} is installed on a later run`])
   apply(part.changes, { home, run })
-  assert.deepEqual(readKeys(read(home, '.claude/settings.json'), 'json'), { enabledPlugins: { [VERCEL]: true } })
+  assert.deepEqual(readKeys(read(home, '.claude/settings.json'), 'json').enabledPlugins, { [VERCEL]: true, [PYRIGHT]: true, other: false })
 })
 
 test('a failed plugin install is reported, the settings are still ours, and the next run installs again', () => {
