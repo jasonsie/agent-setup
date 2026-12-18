@@ -89,9 +89,20 @@ if (command === 'plugin') {
   // Records an install where Claude Code does, in <config folder>/plugins/installed_plugins.json.
   const record = join(process.env.CLAUDE_CONFIG_DIR ? resolve(process.env.CLAUDE_CONFIG_DIR) : join(folder, '.claude'), 'plugins', 'installed_plugins.json')
   const known = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : { version: 2, plugins: {} }
-  if (verb === 'install') known.plugins[scopeFlag] = [{ scope: 'user' }]
-  else if (verb === 'uninstall') delete known.plugins[scopeFlag]
-  else stop(2, 'unexpected arguments')
+  if (verb === 'install') {
+    known.plugins[scopeFlag] = [{ scope: 'user' }]
+    // The real command rewrites settings.json itself, in its own formatting.
+    const settingsFile = resolve(dirname(record), '..', 'settings.json')
+    const settings = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {}
+    settings.extraKnownMarketplaces = { ...settings.extraKnownMarketplaces, [scopeFlag.split('@')[1]]: { source: { source: 'github' } } }
+    settings.enabledPlugins = { ...settings.enabledPlugins, [scopeFlag]: true }
+    mkdirSync(dirname(settingsFile), { recursive: true })
+    writeFileSync(settingsFile, JSON.stringify(settings, null, 4))
+  } else if (verb === 'uninstall') {
+    delete known.plugins[scopeFlag]
+  } else {
+    stop(2, 'unexpected arguments')
+  }
   mkdirSync(dirname(record), { recursive: true })
   writeFileSync(record, JSON.stringify(known, null, 2))
   process.exit(0)

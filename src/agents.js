@@ -344,10 +344,10 @@ function planFile(path, { format, sections, readOnly }, { home, backups }, part,
     for (const one of planned) {
       part.left.push(...one.left)
       part.warnings.push(...one.warnings)
-      part.changes.push(...one.runs)
       if (one.settings) next.settings[one.id] = stamp(one.settings)
       if (one.mcp) next.mcp[one.id] = stamp(one.mcp)
     }
+    const runs = planned.flatMap((one) => one.runs)
     const keptEntries = planned.some((one) => one.settings || one.mcp)
     if (created && here.kind === 'file' && !keptEntries && holdsNothing(written, format)) {
       part.changes.push({ do: 'remove', path, why: `${writeReason(planned)} given back`, asks: true, seen: fingerprint(here) })
@@ -358,6 +358,8 @@ function planFile(path, { format, sections, readOnly }, { home, backups }, part,
         seen: fingerprint(here), data: Buffer.from(written), mode: here.kind === 'file' ? here.mode : NEW_FILE_MODE,
       })
     }
+    // After the write: a command may rewrite this very file, and the write checks the file is as the plan saw it.
+    part.changes.push(...runs)
   } catch (error) {
     // Only trouble with the file itself; a bug in the planner must not pose as one.
     if (!(error instanceof Unreadable) && !error.code) throw error
