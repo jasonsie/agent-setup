@@ -47,7 +47,7 @@ export function mergeCodexHooks(text, wanted, claimed = {}) {
   let changed = false
   for (const plugin of new Set([...Object.keys(claimed), ...Object.keys(wanted)])) {
     const want = Object.hasOwn(wanted, plugin) ? eventsOf(wanted[plugin]) : {}
-    const mine = claimed[plugin] ?? {}
+    const mine = Object.hasOwn(claimed, plugin) ? claimed[plugin] : {}
     if (want === null) {
       left.push({ plugin, why: 'its hooks/codex.json is not in the shape of a Codex hooks file' })
       if (Object.keys(mine).length) next[plugin] = structuredClone(mine)
@@ -56,8 +56,8 @@ export function mergeCodexHooks(text, wanted, claimed = {}) {
     const kept = {}
     for (const event of new Set([...Object.keys(mine), ...Object.keys(want)])) {
       const groups = Object.hasOwn(live, event) ? live[event] : []
-      const wantHere = want[event] ?? []
-      const mineHere = mine[event] ?? []
+      const wantHere = Object.hasOwn(want, event) ? want[event] : []
+      const mineHere = Object.hasOwn(mine, event) ? mine[event] : []
       // The places of our groups that go, first to last.
       const freed = mineHere
         .filter((group) => !has(wantHere, group))

@@ -141,3 +141,9 @@ test('a plugin whose hooks are in another shape is named, and the others are mer
     assert.deepEqual(merged.claimed.bad, { Stop: [HAND] })
   }
 })
+
+test('an event named like a built-in property is read as any other', () => {
+  const hook = { hooks: [{ type: 'command', command: 'x' }] }
+  const { text } = mergeCodexHooks('', { p: { hooks: { constructor: [hook], toString: [hook] } } })
+  assert.deepEqual(JSON.parse(text).hooks, { constructor: [hook], toString: [hook] })
+})
