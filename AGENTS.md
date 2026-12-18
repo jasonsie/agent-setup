@@ -6,12 +6,12 @@ agent-setup puts one default config on every device. Read `README.md` for what i
 
 ```text
 bin/agent-setup.js    reads the words typed
-src/config.js         loads and checks the default       src/apps.js      where each agent reads things
-src/files.js          safe read, write, link, checksum   src/settings.js  edits one settings file's text
-src/plan.js           default + device → changes         src/agents.js    the settings and MCP part of the plan
-src/apply.js          does the changes or undoes them    src/install.js   this tool's own copy on the device
-src/bundle.js         builds, downloads, verifies        src/scan.js      the security scan
-src/approve.js        plugin approve, plugin check       src/plugins.js   registers whole plugins in each agent
+src/config.js         loads and checks the default       src/apps.js        where each agent reads things
+src/files.js          safe read, write, link, checksum   src/settings.js    edits one settings file's text
+src/plan.js           default + device → changes         src/agents.js      the settings and MCP part of the plan
+src/apply.js          does the changes or undoes them    src/install.js     this tool's own copy on the device
+src/bundle.js         builds, downloads, verifies        src/scan.js        the security scan
+src/approve.js        plugin approve, plugin check       src/plugins.js     registers whole plugins in each agent
 src/codexHooks.js     merges plugins' Codex hooks        src/whichSkill.js  the which-skill table, built into the bundle
 vendor/smol-toml/
 cloud/                the cloud environment's setup script

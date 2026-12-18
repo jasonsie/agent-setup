@@ -93,7 +93,7 @@ An outside plugin comes from another repo, at a tag. The device never trusts the
    "cathrynlavery-diagram-design": {"source": "github:sieener/cathrynlavery-diagram-design", "tag": "cathrynlavery-diagram-design--v2.6.262-sieener.3"}
    ```
 
-2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. A plugin marked `"install": "plugin"` is kept whole instead: every file, scanned, and in the checksum. Its manifest may list only itself at `"./"`, other agents' marketplace files are refused, and its `package.json` may not fetch or run anything. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
+2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. A plugin marked `"install": "plugin"` is kept whole instead: every file, scanned, and in the checksum. Its manifest must list only itself at `"./"`, other agents' marketplace files are refused, and its `package.json` may not fetch or run anything. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
 3. Read the findings and the changes. Under `accepted`, type the reason for each finding, or drop the plugin. Only you write these reasons: a reason says you read the finding and chose to live with it.
 4. Open the PR. CI runs `node bin/agent-setup.js plugin check`. It fails if the tag no longer points to the commit, or a finding has no reason, or a reason has no finding left. A failing check cannot merge.
 5. On merge, CI downloads the plugin at its commit and records each plugin's checksum in the bundle. A **checksum** is a fingerprint of a plugin's files: change one byte and it changes.
@@ -122,7 +122,7 @@ On a device, agent-setup registers the plugin with each agent's own plugin comma
 
 Codex and Antigravity keep a copy, so an update registers the plugin there again when its files changed. Claude Code and Pi read the bundle's folder in place.
 
-- Each executable in the plugin's `bin/` is linked into `~/.local/bin`. A name already taken there by something agent-setup did not make is left alone and named in the output.
+- Each executable in the plugin's `bin/` is linked into `~/.local/bin`. A name already taken there by a file agent-setup did not make, or is this tool's or an agent's own command name, is left alone and named in the output. A command is never linked over such a name.
 - A plugin's `hooks/codex.json` is merged into `~/.codex/hooks.json`. Entries that are not agent-setup's keep their place and text.
 - A plugin may depend only on another whole plugin of the default. agent-setup registers dependencies first.
 - An agent that is not installed is skipped and named. The next run registers the plugin there. A command that fails makes the run exit 1, and the next run tries it again.
@@ -137,7 +137,7 @@ Tools that register themselves in an agent's own files are not agent-setup's. Ru
 
 ### Files only
 
-`agent-setup --files-only` (with `apply`, `update` or `check`) writes files and links but runs no agent's plugin command. The cloud uses it.
+`agent-setup --files-only` (on its own, or with `update` or `check`) writes files and links but runs no agent's plugin command. The cloud uses it.
 
 ## Cloud sessions
 
