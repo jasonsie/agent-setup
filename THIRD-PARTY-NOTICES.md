@@ -20,3 +20,4 @@ agent-setup's own code is MIT (`LICENSE`). The outside work below is carried in 
 - tt-a1i-archify: the Apache-2.0 text in its `LICENSE` has no copyright line of its own. The lines above are from its `NOTICE` and `LICENSE-MIT`. The Cocoon AI line covers the code archify started from, released under MIT before the move to Apache-2.0.
 - affaan-m-onboard: the licence file in `plugins/affaan-m-onboard/` is copied unchanged and names Affaan Mustafa.
 - smol-toml is committed unmodified, with its licence in `vendor/smol-toml/LICENSE`.
+- web-clipper: its one outside file, `skills/web-clipper/templates/row.json`, comes from obsidianmd/obsidian-clipper (MIT, Copyright (c) 2024 Obsidian). This file arrives inside web-clipper, credited in that plugin's own notices.
