@@ -69,9 +69,12 @@ export function saveState(home, state) {
 
 const ours = (seen, home) => seen.kind === 'link' && seen.target === paths(home).binTarget
 
+// The name of the next copy of this tool: a free one, so nothing on the device is replaced.
+export const copyName = (home, version, now = new Date()) => freeName(paths(home).share, `${version}-${stamp(now)}`)
+
 // Copies the running tool to its own folder on the device and switches `current` to it in one rename.
 // undo() puts everything back; done() deletes the copy that was current before.
-export function installSelf({ root, home, version, now = new Date() }) {
+export function installSelf({ root, home, version, now = new Date(), name = copyName(home, version, now) }) {
   const where = paths(home)
   const why = linkOnOurPaths(home)
   if (why) throw new Error(`${why}, so nothing is written`)
@@ -79,7 +82,6 @@ export function installSelf({ root, home, version, now = new Date() }) {
   if (earlier && !earlier.isSymbolicLink()) throw new Error(`${where.current} is not a link`)
   const previous = earlier ? readlinkSync(where.current) : undefined // kept whole, so undo restores exactly it
   const created = [...makeFolders(home, where.share), ...makeFolders(home, where.binFolder)]
-  const name = freeName(where.share, `${version}-${stamp(now)}`)
   const folder = join(where.share, name)
   const left = []
   let madeBin = false
