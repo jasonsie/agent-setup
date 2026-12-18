@@ -22,8 +22,8 @@ format. Two ways it reaches a CLI, and the repo has to work for both:
 A feature a CLI cannot load as shipped is a **gap**: fill it with that CLI's own feature where one
 exists, otherwise name it in the README's support table.
 
-The facts below were checked on 2026-12-18 with Claude Code 2.1.352, Codex 0.178.0, Antigravity
-1.6.0 and Pi 1.7.0; each CLI's own documentation holds its current behaviour.
+The plugin commands below were run on 2026-12-18 with Claude Code 2.1.352, Codex 0.178.0,
+Antigravity 1.6.0 and Pi 1.7.0. The hook facts were checked with Codex 0.172 and Antigravity 1.5.32.
 
 ## Steps
 
@@ -31,9 +31,10 @@ The facts below were checked on 2026-12-18 with Claude Code 2.1.352, Codex 0.178
    README's support table.
 2. **Check**, from the plugin folder. Done when all four pass:
    - `claude plugin validate .` reports no error.
-   - `agy plugin validate --strict .` reports no error. Two warnings are expected in a repo that also
-     serves Claude Code and Codex, and only these: `.mcp.json` and a root `AGENTS.md` are "never
-     loaded" by Antigravity. Any other warning is a defect.
+   - `agy plugin validate .` passes, without `--strict`: strict mode fails on the expected warnings.
+     In a repo that also serves Claude Code and Codex, the only warnings are `.mcp.json` and a root
+     `AGENTS.md`, "never loaded" by Antigravity. Any other warning is a defect. A line that starts
+     with `·` is a note, not a warning.
    - Every frontmatter (skills, agents, commands) loads with a strict YAML parser: the YAML
      check below prints nothing and exits 0. Pi skips a skill that fails, silently, and
      `claude plugin validate` flags only agents.
@@ -53,8 +54,8 @@ The facts below were checked on 2026-12-18 with Claude Code 2.1.352, Codex 0.178
 
 - **Release tags** are `<name>--v<version>`, made by `claude plugin tag --push`, which checks
   that `plugin.json` and the marketplace entry agree, needs a clean tree and refuses an existing
-  tag. Every CLI installs that tag, and Claude resolves plugin dependency ranges against these
-  tags, and agent-setup pins one.
+  tag. Every CLI installs that tag. Claude resolves dependency ranges against these
+  tags. agent-setup pins one.
 - **One version**, in `.claude-plugin/plugin.json`, repeated in `package.json` when there is one.
   The entry in `.claude-plugin/marketplace.json` points at `./` and leaves `version` out; Claude's
   validator warns when there are two.
