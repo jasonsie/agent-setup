@@ -151,6 +151,55 @@
       }
     },
     "addyosmani-pattern-dev": {"source": "github:sieener/addyosmani-pattern-dev", "tag": "addyosmani-pattern-dev--v1.0.0-sieener.3", "commit": "d9c719bf932a65b8e0f0dfe08be6c0423ebb61a2", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"},
-    "mount-plan": {"source": "github:jasonsie/mount-plan", "tag": "mount-plan--v0.1.0", "commit": "537d422450163527fc81f05c4edb1a0367c62ee2", "checksum": "sha256-tree:ed17037bfa6da6ce4d19c046316245dcfe078da1ed95e346aa0fd1e3a4b92890"}
+    "mount-plan": {"source": "github:jasonsie/mount-plan", "tag": "mount-plan--v0.1.0", "commit": "537d422450163527fc81f05c4edb1a0367c62ee2", "checksum": "sha256-tree:ed17037bfa6da6ce4d19c046316245dcfe078da1ed95e346aa0fd1e3a4b92890"},
+    "web-clipper": {"source": "github:jasonsie/web-clipper", "tag": "web-clipper--v2.3.0", "install": "plugin", "commit": "b57770eb0f561b1550df6c73fcc679c7f7d435dc", "checksum": "sha256-tree:25a8cb958a91fc9c884e9bea32051ede578a689c18931206ae02ca764ab5e10f"},
+    "zkfy": {
+      "source": "github:jasonsie/zkfy",
+      "tag": "zkfy--v1.14.0-rc.1",
+      "install": "plugin",
+      "commit": "fd1a53d2d68ca7cfc854012af6d30d3770d72ed0",
+      "checksum": "sha256-tree:8cdaf7a3cee97bda293f785bfcff800bbadc93c634976812da48659f61643517",
+      "accepted": {
+        "hidden-text docs/CODEMAPS/plugin.md feeaa3d7a747bb6ecb6695194b913cb8": "",
+        "skips-safety skills/note-update/SKILL.md ed458efd2eae195a3050750c5877204d": "",
+        "hidden-text skills/notion-to-zk/SKILL.md 25ffc56acf02d4cbf1dc0bfdba55fa73": "",
+        "skips-safety skills/source-to-zk/SKILL.md af29cdfc809c2bee1d911b8c9945d3ca": "",
+        "skips-safety skills/source-to-zk/SKILL.md af75b858f2b17fd5b7feb866195e4dcf": "",
+        "hidden-text skills/vault-lint/references/checks.md 7d8ea19bf350470c3c78b6d74680815b": "",
+        "hidden-text skills/vault-lint/references/checks.md a69f392405f51765f30b1160dbd001ae": ""
+      }
+    },
+    "daily-log": {
+      "source": "github:jasonsie/daily-log-plugin",
+      "tag": "daily-log--v1.1.0-rc.1",
+      "install": "plugin",
+      "commit": "67c6afe48f93350db8dd9338d48d66daedca4f2f",
+      "checksum": "sha256-tree:791e8aefa811ecf8a93151e86b7a916714dfaac30e5b4a80d0e1928909e14ff4",
+      "accepted": {
+        "hidden-text skills/daily-log/LOG-FORMAT.md 38a1ac4a3f51ac9d9d1bcd747bef517b": ""
+      }
+    },
+    "web-teardown": {
+      "source": "github:jasonsie/web-teardown",
+      "tag": "web-teardown--v0.1.0-rc.1",
+      "install": "plugin",
+      "commit": "32e4310b9ad6f36c88af795d495f9463ee1eadcb",
+      "checksum": "sha256-tree:4eec7ffb5213f5f96ad866a6f62519fe93aefbc4467374e5405c848da65b39f7",
+      "accepted": {
+        "hidden-text skills/web-teardown/references/rendering.md 8df96607b5d773e42e50f536c6dac492": "",
+        "hidden-text skills/web-teardown/references/rendering.md 0488b840b6d4fd1a4b7083b642ea7f60": "",
+        "hidden-text skills/web-teardown/references/rendering.md 432c552f9559792d79d346822a9e59b4": ""
+      }
+    },
+    "agent-flow": {
+      "source": "github:jasonsie/agent-flow",
+      "tag": "agent-flow--v0.1.0-rc.2",
+      "install": "plugin",
+      "commit": "0ff1ceaf9c04f1687672ea1294aa98dcd8af5365",
+      "checksum": "sha256-tree:9e497ab3265637cc06b8d1f90fec986a7732510f27c5d9c0a8eb30901e6c378e",
+      "accepted": {
+        "deletes-home scripts/tests/test_worktree_guard.py ff2e81757a8eb44e17add8e90925befa": ""
+      }
+    }
   }
 }
