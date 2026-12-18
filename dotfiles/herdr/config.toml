@@ -18,7 +18,7 @@ status_indicators = "symbols"
 delivery = "system"
 
 # Agents list: icon and tab name; herdr-title's label (type › status › result); space and CLI.
-# Colors are solarized's, not the one-dark ones in ai-dotfiles' herdr-title/SKILL.md.
+# Colors are solarized's, not the one-dark ones in agent-flow's herdr-title skill.
 [ui.sidebar.agents]
 rows = [
   ["state_icon", { token = "tab", fg = "#93a1a1", bold = true }],
