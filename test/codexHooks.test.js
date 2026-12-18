@@ -60,13 +60,29 @@ test('a group that is already there and not ours is not added, not claimed and n
   assert.deepEqual(gone.claimed, {})
 })
 
-test('a changed hook is replaced at the end, and the unchanged one keeps its place', () => {
+test('a changed hook takes the place of the one it replaces, and the unchanged one keeps its place', () => {
   const first = mergeCodexHooks(written({ hooks: { PreToolUse: [HAND] } }), { flow: FLOW }, {})
   const slower = group('~/.local/bin/flow hook stop --slow || true')
   const next = { hooks: { PreToolUse: [PRE], Stop: [slower], SessionEnd: [STOP] } }
   const second = mergeCodexHooks(first.text, { flow: next }, first.claimed)
   assert.deepEqual(hooksOf(second.text), { PreToolUse: [HAND, PRE], Stop: [slower], SessionEnd: [STOP] })
   assert.deepEqual(second.claimed, { flow: next.hooks })
+})
+
+// Codex keys a hook's trust by event, group index and hook index: a group that moves must be trusted again.
+test('a plugin\'s changed group leaves every other group where it was, another plugin\'s and Herdr\'s included', () => {
+  const ZK = group('~/.local/bin/zk-hook guard || true', { matcher: '^(Write|Edit)$' })
+  const PRE_2 = group('~/.local/bin/flow hook pre || true', { matcher: 'Edit|Write|Bash|apply_patch' })
+  const wanted = { flow: FLOW, zk: { hooks: { PreToolUse: [ZK] } } }
+  const first = mergeCodexHooks('', wanted, {})
+  const withHerdr = written({ hooks: { ...hooksOf(first.text), PreToolUse: [...hooksOf(first.text).PreToolUse, HERDR] } })
+  assert.deepEqual(hooksOf(withHerdr).PreToolUse, [PRE, ZK, HERDR])
+  const changed = mergeCodexHooks(withHerdr, { ...wanted, flow: { hooks: { ...FLOW.hooks, PreToolUse: [PRE_2] } } }, first.claimed)
+  assert.deepEqual(hooksOf(changed.text).PreToolUse, [PRE_2, ZK, HERDR])
+  const grown = mergeCodexHooks(changed.text, { ...wanted, flow: { hooks: { ...FLOW.hooks, PreToolUse: [PRE_2, PRE] } } }, changed.claimed)
+  assert.deepEqual(hooksOf(grown.text).PreToolUse, [PRE_2, ZK, HERDR, PRE])
+  const shrunk = mergeCodexHooks(grown.text, wanted, grown.claimed)
+  assert.deepEqual(hooksOf(shrunk.text).PreToolUse, [ZK, HERDR, PRE], 'only a group taken away for good moves the ones after it')
 })
 
 test('a plugin that leaves takes only its own groups, and an event it emptied', () => {

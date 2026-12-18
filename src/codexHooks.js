@@ -31,8 +31,10 @@ function eventsOf(file) {
 }
 
 // Adds each plugin's hook groups to the text of ~/.codex/hooks.json and takes away the ones this tool added earlier
-// that a plugin no longer has. Codex ties a hook's trust to its place in the file, so a group that is there keeps
-// its place: ours are appended, and one that is not ours (Herdr's, the device's own) is never moved or removed.
+// that a plugin no longer has. Codex ties a hook's trust to its place in the file (event, group index, hook index),
+// so every other group keeps its place: a changed group of a plugin takes the place of the one it replaces, a new
+// one is appended, and one that is not ours (Herdr's, the device's own) is never moved or removed. Only a group
+// taken away for good moves the groups after it.
 //   wanted:  { <plugin>: the parsed hooks/codex.json }
 //   claimed: { <plugin>: { <event>: [group, ...] } }, the groups this tool added
 // Returns the new text (the same text when nothing changes), the new claims, and the plugins whose file is in
@@ -56,26 +58,28 @@ export function mergeCodexHooks(text, wanted, claimed = {}) {
       const groups = Object.hasOwn(live, event) ? live[event] : []
       const wantHere = want[event] ?? []
       const mineHere = mine[event] ?? []
-      let emptied = false
-      for (const group of mineHere) {
-        const at = has(wantHere, group) ? -1 : groups.findIndex((one) => isDeepStrictEqual(one, group))
-        if (at === -1) continue
-        groups.splice(at, 1)
-        changed = true
-        emptied = groups.length === 0
-      }
+      // The places of our groups that go, first to last.
+      const freed = mineHere
+        .filter((group) => !has(wantHere, group))
+        .map((group) => groups.findIndex((one) => isDeepStrictEqual(one, group)))
+        .filter((at) => at !== -1)
+        .sort((a, b) => a - b)
       const keptHere = []
+      const added = []
       for (const group of wantHere) {
         if (has(keptHere, group)) continue
         const present = has(groups, group)
         // There and not ours: the device's own, or another plugin's. It is left, and not claimed.
         if (present && !has(mineHere, group)) continue
-        if (!present) {
-          groups.push(structuredClone(group))
-          changed = true
-        }
+        if (!present) added.push(structuredClone(group))
         keptHere.push(structuredClone(group))
       }
+      const reused = Math.min(freed.length, added.length)
+      for (let index = 0; index < reused; index++) groups[freed[index]] = added[index]
+      for (const at of freed.slice(reused).reverse()) groups.splice(at, 1)
+      groups.push(...added.slice(reused))
+      if (freed.length > 0 || added.length > 0) changed = true
+      const emptied = freed.length > reused && groups.length === 0
       if (groups.length > 0) live[event] = groups
       else if (emptied) delete live[event]
       if (keptHere.length > 0) kept[event] = keptHere
