@@ -247,3 +247,11 @@ test('the scan patterns match real values and not mentions', () => {
   assert.ok(leaks['a Slack token'].test('xoxb-' + '1'.repeat(12)))
   assert.ok(leaks['a private key block'].test('-----BEGIN RSA PRIVATE ' + 'KEY-----'))
 })
+
+test('cloud setup script names no home folder, ends with exit 0 and parses', () => {
+  const file = join(repoRoot, 'cloud/environment.sh')
+  const text = readFileSync(file, 'utf8')
+  assert.doesNotMatch(text, /\/Users\/|\/home\//)
+  assert.equal(text.trimEnd().split('\n').pop(), 'exit 0')
+  execFileSync('bash', ['-n', file])
+})
