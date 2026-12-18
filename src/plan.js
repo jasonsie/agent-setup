@@ -221,6 +221,7 @@ export function plan({ wanted, root, home, state, backups, env = {} }) {
   if (!backups) throw new Error('plan needs the backups folder that apply will use')
   const known = structuredClone({
     files: state?.files ?? {}, links: state?.links ?? {}, settings: state?.settings ?? {}, mcp: state?.mcp ?? {},
+    ...(state?.claudePlugins && { claudePlugins: state.claudePlugins }),
   })
   return combine(known, [
     planPlacement({ wanted, root, home, state: known, backups }),

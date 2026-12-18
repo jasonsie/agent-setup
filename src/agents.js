@@ -211,7 +211,22 @@ export function keepEarlierClaims(next, earlier, failed) {
     if (Object.keys(entry.servers).length) mcp[server.app] = entry
     else delete mcp[server.app]
   }
-  return { ...next, mcp }
+  const { claudePlugins, ...rest } = next
+  return { ...rest, mcp, ...keepEarlierPlugins(claudePlugins, earlier, failed) }
+}
+
+// A plugin command that failed leaves the claim as it was before the run: an install claims nothing, and an uninstall
+// keeps the claim so the next run tries again.
+function keepEarlierPlugins(claimed, earlier, failed) {
+  const installed = [...(claimed?.installed ?? [])]
+  for (const { change: { plugin } } of failed) {
+    if (!plugin) continue
+    const was = earlier?.claudePlugins?.installed?.includes(plugin.name)
+    const at = installed.indexOf(plugin.name)
+    if (was && at < 0) installed.push(plugin.name)
+    if (!was && at >= 0) installed.splice(at, 1)
+  }
+  return installed.length ? { claudePlugins: { installed } } : {}
 }
 
 function serversSection(id, app, path, wanted, state, claude) {
@@ -243,41 +258,56 @@ function installedPlugins(app, home, env) {
   }
 }
 
-// `enabledPlugins` alone installs nothing, so Claude Code's own command installs each enabled plugin it lacks. Without
-// the command, the pending installs are named.
-function planInstalls({ id, app, path, wanted, claude, home, env }) {
-  const result = { runs: [], warnings: [] }
-  if (id !== 'claude-code' || !isObject(wanted?.settings?.[id]?.enabledPlugins)) return result
+// `enabledPlugins` alone installs nothing, so Claude Code's own command installs each enabled plugin it lacks, and
+// uninstalls what it installed once the default stops listing it. Only plugins this tool installed are claimed, so a
+// plugin the device had stays. Without the command, the pending steps are named and the claims kept.
+function planPlugins({ id, app, path, wanted, claude, home, env, earlier }) {
+  const result = { runs: [], warnings: [], claimed: [] }
+  if (id !== 'claude-code') return result
+  const enabled = wanted?.settings?.[id]?.enabledPlugins
+  const wantedIds = Object.entries(isObject(enabled) ? enabled : {}).filter(([, on]) => on === true).map(([plugin]) => plugin)
   const installed = installedPlugins(app, home, env)
-  for (const [plugin, enabled] of Object.entries(wanted.settings[id].enabledPlugins)) {
-    if (enabled !== true || installed.has(plugin)) continue
-    if (!claude) {
-      result.warnings.push(`${app.name} not found: plugin ${plugin} is installed on a later run`)
-      continue
+  const step = (verb, plugin) => {
+    const undo = verb === 'install' ? 'uninstall' : 'install'
+    return {
+      do: 'run', path, why: `${verb} plugin ${plugin} for ${app.name}`, asks: false,
+      argv: [claude, 'plugin', verb, plugin], undo: [claude, 'plugin', undo, plugin], plugin: { name: plugin, verb },
     }
-    result.runs.push({
-      do: 'run', path, why: `install plugin ${plugin} for ${app.name}`, asks: false,
-      argv: [claude, 'plugin', 'install', plugin], undo: [claude, 'plugin', 'uninstall', plugin],
-    })
+  }
+  const lacking = (verb, plugin, mine) => {
+    if (claude) result.runs.push(step(verb, plugin))
+    else result.warnings.push(`${app.name} not found: plugin ${plugin} is ${verb}ed on a later run`)
+    return Boolean(claude) || mine
+  }
+  for (const plugin of wantedIds) {
+    const mine = earlier.includes(plugin)
+    if (installed.has(plugin) ? mine : lacking('install', plugin, mine)) result.claimed.push(plugin)
+  }
+  for (const plugin of earlier.filter((one) => !wantedIds.includes(one) && installed.has(one))) {
+    if (!claude) result.claimed.push(plugin)
+    lacking('uninstall', plugin)
   }
   return result
 }
 
-function settingsSection(id, app, path, wanted, state, install) {
+function settingsSection(id, app, path, wanted, state, plugins) {
+  const claimsPlugins = id === 'claude-code' && Boolean(state.claudePlugins)
   return {
     id,
-    idle: !Object.keys(wanted?.settings?.[id] ?? {}).length && !state.settings[id],
+    idle: !Object.keys(wanted?.settings?.[id] ?? {}).length && !state.settings[id] && !claimsPlugins,
     plan(live) {
       const claimed = state.settings[id] ?? { keys: {} }
       const { edits, left, keys, was } = planKeys({ live, wanted: wanted?.settings?.[id] ?? {}, claimed, path, growingLists: app.growingLists })
       const entry = Object.keys(keys).length
         ? { path: app.settings.path, format: app.settings.format, keys, ...(Object.keys(was).length && { was }) }
         : undefined
-      return { id, kind: 'settings', edits, ...install(), left, settings: entry }
+      const { runs, warnings, claimed: claimedPlugins } = plugins(state.claudePlugins?.installed ?? [])
+      return { id, kind: 'settings', edits, runs, left, warnings, settings: entry, claudePlugins: claimedPlugins }
     },
     created: () => Boolean(state.settings[id]?.created),
     carry(next) {
       if (state.settings[id]) next.settings[id] = state.settings[id]
+      if (claimsPlugins) next.claudePlugins = state.claudePlugins
     },
   }
 }
@@ -292,7 +322,7 @@ function collectFiles({ wanted, home, state, env }) {
   const claude = findExecutable('claude', env.PATH)
   for (const [id, app] of Object.entries(APPS)) {
     const settingsPath = join(home, app.settings.path)
-    section(settingsPath, app.settings.format, settingsSection(id, app, settingsPath, wanted, state, () => planInstalls({ id, app, path: settingsPath, wanted, claude, home, env })))
+    section(settingsPath, app.settings.format, settingsSection(id, app, settingsPath, wanted, state, (earlier) => planPlugins({ id, app, path: settingsPath, wanted, claude, home, env, earlier })))
     const viaCommand = app.mcp.viaCommand && claude
     const mcpPath = viaCommand ? commandFile(app, home, env) : join(home, app.mcp.path)
     section(mcpPath, app.mcp.format, serversSection(id, app, mcpPath, wanted, state, viaCommand ? claude : undefined), Boolean(viaCommand))
@@ -362,6 +392,7 @@ function planFile(path, { format, sections, readOnly }, { home, backups }, part,
       part.left.push(...one.left)
       part.warnings.push(...one.warnings)
       if (one.settings) next.settings[one.id] = stamp(one.settings)
+      if (one.claudePlugins?.length) next.claudePlugins = { installed: one.claudePlugins }
       if (one.mcp) next.mcp[one.id] = stamp(one.mcp)
     }
     const runs = planned.flatMap((one) => one.runs)

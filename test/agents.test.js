@@ -797,9 +797,10 @@ test('a failed plugin install is reported, the settings are still ours, and the 
   const { failed } = apply(part.changes, { home, run: runClaude })
   assert.equal(failed.length, 1)
   assert.equal(failed[0].change.argv.at(-1), VERCEL)
-  assert.deepEqual(keepEarlierClaims(part.state, NONE, failed), part.state)
+  const kept = keepEarlierClaims(part.state, NONE, failed)
+  assert.deepEqual(kept, { settings: part.state.settings, mcp: {} })
   assert.deepEqual(part.state.settings['claude-code'].keys, { enabledPlugins: { [VERCEL]: true } })
-  assert.equal(runsOf(planFor(home, backups, withPlugins({ [VERCEL]: true }), part.state, env)).length, 1)
+  assert.equal(runsOf(planFor(home, backups, withPlugins({ [VERCEL]: true }), kept, env)).length, 1)
 })
 
 test('the install runs after the settings write, which saw the file before the command rewrote it', () => {
@@ -827,4 +828,92 @@ test('after the command rewrote settings.json, removing the plugin gives our key
   apply(second.changes, { home, run: runClaude })
   const live = readKeys(read(home, '.claude/settings.json'), 'json')
   assert.deepEqual(Object.keys(live).sort(), ['extraKnownMarketplaces', 'model'])
+})
+
+const claimedPlugins = (...installed) => ({ ...NONE, claudePlugins: { installed } })
+
+test('a plugin this run installs is claimed; one already installed is the device\'s and is not', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { [PYRIGHT]: [{ scope: 'user' }] } }) })
+  const { env, run: runClaude } = claudeFor(home)
+  const wanted = withPlugins({ [VERCEL]: true, [PYRIGHT]: true })
+  const first = planFor(home, backups, wanted, NONE, env)
+  apply(first.changes, { home, run: runClaude })
+  assert.deepEqual(first.state.claudePlugins, { installed: [VERCEL] })
+  assert.deepEqual(planFor(home, join(backups, 'later'), wanted, first.state, env).state.claudePlugins, { installed: [VERCEL] })
+})
+
+test('remove uninstalls what we installed, after the writes, and leaves the device\'s plugin; the state then holds no claim', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { [PYRIGHT]: [{ scope: 'user' }] } }) })
+  const { env, claude, run: runClaude } = claudeFor(home)
+  const first = planFor(home, backups, withPlugins({ [VERCEL]: true, [PYRIGHT]: true }), NONE, env)
+  apply(first.changes, { home, run: runClaude })
+  const second = planFor(home, join(backups, 'later'), null, first.state, env)
+  assert.deepEqual(second.changes.map((change) => change.do), ['write', 'run'])
+  assert.deepEqual(runsOf(second)[0].argv, [claude, 'plugin', 'uninstall', VERCEL])
+  assert.deepEqual(runsOf(second)[0].undo, [claude, 'plugin', 'install', VERCEL])
+  const { failed } = apply(second.changes, { home, run: runClaude })
+  assert.deepEqual(failed, [])
+  assert.deepEqual(installedOf(home), [PYRIGHT])
+  assert.equal(second.state.claudePlugins, undefined)
+  assert.ok(!('claudePlugins' in second.state))
+})
+
+test('a plugin that leaves the default is uninstalled; a claimed one already gone is dropped with no command', () => {
+  const { home, backups } = makeDevice()
+  const { env, run: runClaude } = claudeFor(home)
+  const first = planFor(home, backups, withPlugins({ [VERCEL]: true, [PYRIGHT]: true }), NONE, env)
+  apply(first.changes, { home, run: runClaude })
+  assert.deepEqual(first.state.claudePlugins, { installed: [VERCEL, PYRIGHT] })
+  const second = planFor(home, join(backups, 'later'), withPlugins({ [VERCEL]: true }), first.state, env)
+  assert.deepEqual(runsOf(second).map((change) => change.argv.slice(1)), [['plugin', 'uninstall', PYRIGHT]])
+  assert.deepEqual(second.state.claudePlugins, { installed: [VERCEL] })
+  apply(second.changes, { home, run: runClaude })
+  put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: {} }) })
+  const third = planFor(home, join(backups, 'later 2'), null, second.state, env)
+  assert.deepEqual(runsOf(third), [])
+  assert.ok(!('claudePlugins' in third.state))
+})
+
+test('without claude on PATH a claimed plugin that leaves is kept in the claim and named', () => {
+  const { home, backups } = makeDevice()
+  put(home, { '.claude/plugins/installed_plugins.json': JSON.stringify({ plugins: { [VERCEL]: [{ scope: 'user' }] } }) })
+  const part = planFor(home, backups, null, claimedPlugins(VERCEL), { PATH: '/nonexistent' })
+  assert.deepEqual(runsOf(part), [])
+  assert.deepEqual(part.state.claudePlugins, { installed: [VERCEL] })
+  assert.deepEqual(part.warnings, [`Claude Code not found: plugin ${VERCEL} is uninstalled on a later run`])
+})
+
+test('a failed install leaves no claim, and a failed uninstall keeps the claim', () => {
+  const failedOn = (verb, name) => ({ change: { do: 'run', plugin: { verb, name } } })
+  const next = { settings: {}, mcp: {}, claudePlugins: { installed: [VERCEL] } }
+  assert.deepEqual(keepEarlierClaims(next, NONE, [failedOn('install', VERCEL)]), { settings: {}, mcp: {} })
+  assert.deepEqual(keepEarlierClaims(next, claimedPlugins(VERCEL), [failedOn('install', VERCEL)]), next)
+  assert.deepEqual(keepEarlierClaims({ settings: {}, mcp: {} }, claimedPlugins(VERCEL), [failedOn('uninstall', VERCEL)]), claimedPlugins(VERCEL))
+  assert.deepEqual(next.claudePlugins, { installed: [VERCEL] })
+})
+
+test('a failing uninstall in remove keeps the claim, so the next run tries again', () => {
+  const { home, backups } = makeDevice()
+  const ok = claudeFor(home)
+  const first = planFor(home, backups, withPlugins({ [VERCEL]: true }), NONE, ok.env)
+  apply(first.changes, { home, run: ok.run })
+  const bad = claudeFor(home, {}, { fails: true })
+  const second = planFor(home, join(backups, 'later'), null, first.state, bad.env)
+  const { failed } = apply(second.changes, { home, run: bad.run })
+  assert.equal(failed.length, 1)
+  assert.deepEqual(keepEarlierClaims(second.state, first.state, failed).claudePlugins, { installed: [VERCEL] })
+})
+
+test('plan() carries the plugin claim through, and a left settings file keeps it', () => {
+  const { home, backups } = makeDevice()
+  const { root, wanted } = makeDefault()
+  wanted.settings = { 'claude-code': { enabledPlugins: { [VERCEL]: true } } }
+  const { env } = claudeFor(home)
+  const state = { version: 1, files: {}, links: {}, settings: {}, mcp: {}, claudePlugins: { installed: [VERCEL] } }
+  put(home, { '.claude/settings.json': '{ // broken\n}' })
+  assert.deepEqual(plan({ wanted, root, home, state, backups, env }).next.claudePlugins, { installed: [VERCEL] })
+  put(home, { '.claude/settings.json': '{}' })
+  assert.deepEqual(plan({ wanted, root, home, state, backups, env }).next.claudePlugins, { installed: [VERCEL] })
 })
