@@ -24,6 +24,6 @@ fi
 
 # A folder that is not there yet is harmless in this variable.
 plugin_dirs="/opt/ai-plugins/web-clipper:/opt/ai-plugins/zkfy:$bundle/plugins/agent-flow:$bundle/plugins/web-teardown:$bundle/plugins/daily-log"
-echo "CLAUDE_CODE_PLUGIN_DIRS=$plugin_dirs" >"$report"
+echo "CLAUDE_CODE_PLUGIN_DIRS=$plugin_dirs" >"$report" || true
 
 exit 0
