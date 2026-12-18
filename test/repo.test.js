@@ -256,3 +256,19 @@ test('cloud setup script names no home folder, ends with exit 0 and parses', () 
   assert.equal(text.trimEnd().split('\n').pop(), 'exit 0')
   execFileSync('bash', ['-n', file])
 })
+
+test('cloud setup script clones by scanned commit and loads every plugin from the bundle', () => {
+  const text = readFileSync(join(repoRoot, 'cloud/environment.sh'), 'utf8')
+  assert.match(text, /\?\.commit\?\?/)
+  assert.doesNotMatch(text, /\.tag\b/)
+  assert.doesNotMatch(text, /\/opt\/ai-plugins/)
+  for (const plugin of ['web-clipper', 'zkfy', 'agent-flow', 'web-teardown', 'daily-log']) assert.match(text, new RegExp(plugin))
+})
+
+test('the whole plugins that config fetches are git-ignored', () => {
+  const ignored = readFileSync(join(repoRoot, '.gitignore'), 'utf8').split('\n')
+  const config = JSON.parse(readFileSync(join(repoRoot, 'config/config.json'), 'utf8'))
+  for (const [name, plugin] of Object.entries(config.plugins)) {
+    if (plugin.source) assert.ok(ignored.includes(`/plugins/${name}/`), `${name} is not in .gitignore`)
+  }
+})
