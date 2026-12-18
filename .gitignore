@@ -5,6 +5,11 @@
 /plugins/addyosmani-agent-skills/
 /plugins/addyosmani-pattern-dev/
 /plugins/mount-plan/
+/plugins/agent-flow/
+/plugins/daily-log/
+/plugins/web-clipper/
+/plugins/web-teardown/
+/plugins/zkfy/
 node_modules/
 *.tgz
 .DS_Store
