@@ -57,7 +57,7 @@ Edit a file, open a PR, merge. CI builds a new bundle and releases it. Each devi
 
 A setting listed in `config.json` is put back on every run. If you pick another model with `/model` on one device, the next run undoes it. To change a model, change it in `config.json`. A setting that is not listed stays as each device has it.
 
-An allow list (`permissions.allow` for Claude Code and Antigravity) means "at least these": the rules the device added stay, and when a rule leaves the default only the copy this tool added goes. A plugin set to `true` under `enabledPlugins` that Claude Code lacks is installed with Claude's own command, `claude plugin install`, and uninstalled again when it leaves the default or on `remove`; a plugin the device already had is never touched. Without `claude` on the device, only the setting is written, and the output names each pending plugin.
+An allow list (`permissions.allow` for Claude Code and Antigravity) means "at least these": the rules the device added stay, and when a rule leaves the default only the copy this tool added goes. A plugin set to `true` under `enabledPlugins` that Claude Code lacks is installed with Claude's own command, `claude plugin install`, and uninstalled again when it leaves the default or on `remove`; a plugin the device already had is never touched. Without `claude` on the device, only the setting is written, and the output names each pending plugin; `remove` without it names the `claude plugin uninstall` command to run by hand, and finishes. Claude's uninstall also drops the plugin's `enabledPlugins` entry, so a device's own `false` entry for a plugin agent-setup installed is gone after `remove`.
 
 ## Add a dotfile
 
