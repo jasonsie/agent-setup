@@ -93,7 +93,7 @@ An outside plugin comes from another repo, at a tag. The device never trusts the
    "cathrynlavery-diagram-design": {"source": "github:sieener/cathrynlavery-diagram-design", "tag": "cathrynlavery-diagram-design--v2.6.262-sieener.3"}
    ```
 
-2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
+2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. A plugin marked `"install": "plugin"` is kept whole instead: every file, scanned, and in the checksum. Its manifest may list only itself at `"./"`, other agents' marketplace files are refused, and its `package.json` may not fetch or run anything. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
 3. Read the findings and the changes. Under `accepted`, type the reason for each finding, or drop the plugin. Only you write these reasons: a reason says you read the finding and chose to live with it.
 4. Open the PR. CI runs `node bin/agent-setup.js plugin check`. It fails if the tag no longer points to the commit, or a finding has no reason, or a reason has no finding left. A failing check cannot merge.
 5. On merge, CI downloads the plugin at its commit and records each plugin's checksum in the bundle. A **checksum** is a fingerprint of a plugin's files: change one byte and it changes.
@@ -102,6 +102,50 @@ An outside plugin comes from another repo, at a tag. The device never trusts the
 ### What the scan cannot catch
 
 The scan finds patterns: hidden text, secret paths, commands that skip safety and similar. It does not read intent. **Harmful instructions in plain words pass it.** Your reading of the text changes in step 3 is the only check for those.
+
+## Whole plugins
+
+Some plugins ship more than skills: commands, hooks or MCP servers. A skills-only install drops those. To keep them, mark the plugin entry `"install": "plugin"`. It needs a `source`:
+
+```json
+"my-plugin": {"source": "github:you/my-plugin", "tag": "v1.0.0", "install": "plugin"}
+```
+
+On a device, agent-setup registers the plugin with each agent's own plugin command, from the bundle's copy:
+
+| Agent | Register | Remove |
+|---|---|---|
+| Claude Code | `claude plugin marketplace add <folder>`, `claude plugin install <name>@<marketplace>` | `claude plugin uninstall`, `claude plugin marketplace remove` |
+| Codex | `codex plugin marketplace add <folder>`, `codex plugin add <name>@<marketplace>` | `codex plugin remove`, `codex plugin marketplace remove` |
+| Pi | `pi install <folder>` | `pi remove <folder>` |
+| Antigravity | `agy plugin install <folder>` | `agy plugin uninstall <name>` |
+
+Codex and Antigravity keep a copy, so an update registers the plugin there again when its files changed. Claude Code and Pi read the bundle's folder in place.
+
+- Each executable in the plugin's `bin/` is linked into `~/.local/bin`. A name already taken there by something agent-setup did not make is left alone and named in the output.
+- A plugin's `hooks/codex.json` is merged into `~/.codex/hooks.json`. Entries that are not agent-setup's keep their place and text.
+- A plugin may depend only on another whole plugin of the default. agent-setup registers dependencies first.
+- An agent that is not installed is skipped and named. The next run registers the plugin there. A command that fails makes the run exit 1, and the next run tries it again.
+
+### Codex hooks
+
+Codex runs a plugin's hooks only after you trust them once: open `/hooks` in Codex and trust them. Codex ties trust to a hook's place in the file, so when a plugin leaves the default, Codex may ask again for the hooks after it.
+
+### After a fresh home
+
+Tools that register themselves in an agent's own files are not agent-setup's. Run their own setup again, for example `rea setup`.
+
+### Files only
+
+`agent-setup --files-only` (with `apply`, `update` or `check`) writes files and links but runs no agent's plugin command. The cloud uses it.
+
+## Cloud sessions
+
+`cloud/environment.sh` sets up a claude.ai cloud environment with the default.
+
+1. On claude.ai, make a new cloud environment and paste `cloud/environment.sh` as its setup script.
+2. Start one session, then read `/opt/agent-setup-report.txt`. Set the environment variable `CLAUDE_CODE_PLUGIN_DIRS` to the value it prints. A cloud session loads whole plugins only through it.
+3. The setup result is cached for about a week. A newer agent-setup release reaches the cloud when the cache is rebuilt. `/opt/agent-setup.log` holds agent-setup's output.
 
 ## What ships
 
@@ -128,7 +172,7 @@ The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. T
 
 Skills are links to one copy on the device. Rules, settings and app files are real files.
 
-This release carries skills only. Commands, reviewer agents and hooks of the outside suites are not carried.
+Skills-only plugins carry skills only. Whole plugins carry everything: commands, agents, hooks and MCP servers (see [Whole plugins](#whole-plugins)).
 
 `affaan-m-onboard` runs `python3 facts.py` when an agent uses it, so it needs `python3`.
 
@@ -143,7 +187,7 @@ zkfy, web-clipper and daily-log are not in the default yet. Install each with it
 ## Work on this repo
 
 ```sh
-node --test
+node --test test/*.test.js
 ```
 
 No dependencies to install. `AGENTS.md` has the layout and the rules for contributors. Third-party licences are in `THIRD-PARTY-NOTICES.md`; this repo's own is `LICENSE` (MIT).
