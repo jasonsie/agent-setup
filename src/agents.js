@@ -223,7 +223,30 @@ function serversSection(id, app, path, wanted, state, claude) {
   }
 }
 
-function settingsSection(id, app, path, wanted, state) {
+// The plugins Claude Code has installed, by id. A missing or unreadable record means none.
+function installedPlugins(app, home, env) {
+  const folder = env[app.folder.variable] ? resolve(env[app.folder.variable]) : join(home, app.folder.path)
+  try {
+    const plugins = JSON.parse(readFileSync(join(folder, 'plugins', 'installed_plugins.json'), 'utf8')).plugins
+    return isObject(plugins) ? plugins : {}
+  } catch {
+    return {}
+  }
+}
+
+// `enabledPlugins` alone installs nothing, so Claude Code's own command installs each enabled plugin it lacks.
+function planInstalls({ id, app, path, wanted, claude, home, env }) {
+  if (!claude || id !== 'claude-code' || !isObject(wanted?.settings?.[id]?.enabledPlugins)) return []
+  const installed = installedPlugins(app, home, env)
+  return Object.entries(wanted.settings[id].enabledPlugins)
+    .filter(([plugin, enabled]) => enabled === true && !Object.hasOwn(installed, plugin))
+    .map(([plugin]) => ({
+      do: 'run', path, why: `install plugin ${plugin} for ${app.name}`, asks: false,
+      argv: [claude, 'plugin', 'install', plugin], undo: [claude, 'plugin', 'uninstall', plugin],
+    }))
+}
+
+function settingsSection(id, app, path, wanted, state, install) {
   return {
     id,
     idle: !Object.keys(wanted?.settings?.[id] ?? {}).length && !state.settings[id],
@@ -233,7 +256,7 @@ function settingsSection(id, app, path, wanted, state) {
       const entry = Object.keys(keys).length
         ? { path: app.settings.path, format: app.settings.format, keys, ...(Object.keys(was).length && { was }) }
         : undefined
-      return { id, kind: 'settings', edits, runs: [], left, warnings: [], settings: entry }
+      return { id, kind: 'settings', edits, runs: install(), left, warnings: [], settings: entry }
     },
     created: () => Boolean(state.settings[id]?.created),
     carry(next) {
@@ -252,7 +275,7 @@ function collectFiles({ wanted, home, state, env }) {
   const claude = findExecutable('claude', env.PATH)
   for (const [id, app] of Object.entries(APPS)) {
     const settingsPath = join(home, app.settings.path)
-    section(settingsPath, app.settings.format, settingsSection(id, app, settingsPath, wanted, state))
+    section(settingsPath, app.settings.format, settingsSection(id, app, settingsPath, wanted, state, () => planInstalls({ id, app, path: settingsPath, wanted, claude, home, env })))
     const viaCommand = app.mcp.viaCommand && claude
     const mcpPath = viaCommand ? commandFile(app, home, env) : join(home, app.mcp.path)
     section(mcpPath, app.mcp.format, serversSection(id, app, mcpPath, wanted, state, viaCommand ? claude : undefined), Boolean(viaCommand))
