@@ -74,7 +74,8 @@ test('an empty home with all four agents: each registers the plugin its own way,
   const first = one.run(given, { agents })
   assert.deepEqual(first.calls, [
     `claude plugin marketplace add ${F}`, 'claude plugin install flow@flow-market',
-    `codex plugin marketplace add ${F}`, 'codex plugin add flow@flow-market',
+    // Cleared first: a name Codex holds from another source would be refused. On a fresh device it fails unseen.
+    'codex plugin marketplace remove flow-market', `codex plugin marketplace add ${F}`, 'codex plugin add flow@flow-market',
     `pi install ${F}`,
     `agy plugin install ${F}`,
   ])
@@ -99,7 +100,7 @@ test('an agent that is not installed is named and nothing is left; once it is th
   const one = device()
   const withoutPi = one.run(given, { agents: fakeAgents(['claude', 'codex', 'agy']) })
   assert.deepEqual(withoutPi.result.left, [])
-  assert.deepEqual(withoutPi.result.warnings.filter((line) => /Pi is not installed \(no pi on PATH\).*: flow\./.test(line)).length, 1)
+  assert.deepEqual(withoutPi.result.warnings.filter((line) => /^Pi: no pi on PATH, so these plugins are not registered or checked in it: flow\./.test(line)).length, 1)
   assert.ok(!('pi' in withoutPi.state.plugins.flow.agents))
   const agents = fakeAgents()
   const withPi = one.run(given, { agents })
@@ -129,7 +130,7 @@ test('a command that fails: the rest is done, the state claims nothing for it, a
   agents.heal('agy')
   agents.heal('codex')
   const second = one.run(given, { agents })
-  assert.deepEqual(second.calls, [`codex plugin marketplace add ${one.folder('flow')}`, 'codex plugin add flow@flow-market', `agy plugin install ${one.folder('flow')}`])
+  assert.deepEqual(second.calls, ['codex plugin marketplace remove flow-market', `codex plugin marketplace add ${one.folder('flow')}`, 'codex plugin add flow@flow-market', `agy plugin install ${one.folder('flow')}`])
   assert.deepEqual(Object.keys(second.state.plugins.flow.agents).sort(), [...ALL].sort())
 })
 
@@ -211,7 +212,7 @@ test('a hook file that is not valid JSON is left byte for byte and named, and th
   assert.equal(readFileSync(one.at('.codex/hooks.json'), 'utf8'), '{ "hooks": nope')
   assert.deepEqual(result.left.map((item) => [item.path, /not valid JSON; left as it is/.test(item.why)]), [[one.at('.codex/hooks.json'), true]])
   assert.equal(state.codexHooks, undefined)
-  assert.equal(calls.length, 6)
+  assert.equal(calls.length, 7)
   assert.ok(isLink(one.at('.local/bin/tool')))
 })
 
@@ -264,7 +265,7 @@ test('a plugin limited to some agents is registered only there, and leaves an ag
   assert.ok(!existsSync(one.at('.codex/hooks.json')), 'no Codex, no Codex hooks')
   const fresh = device()
   const only = fresh.run(wholeDefault({ agents: ['codex', 'pi'] }), { agents })
-  assert.deepEqual(only.calls.map((line) => line.split(' ')[0]), ['codex', 'codex', 'pi'])
+  assert.deepEqual(only.calls.map((line) => line.split(' ')[0]), ['codex', 'codex', 'codex', 'pi'])
   assert.deepEqual(only.result.warnings, [])
 })
 
@@ -362,4 +363,67 @@ test('a device with no whole plugin keeps a state without the new keys', () => {
   const one = device()
   const { state } = one.run({ root, wanted }, { agents: fakeAgents() })
   assert.deepEqual(Object.keys(state), ['version', 'files', 'links', 'settings', 'mcp'])
+})
+
+test('an agent off PATH for a run keeps its claim: once back it registers afresh, and remove still lets it go', () => {
+  const given = wholeDefault()
+  const agents = fakeAgents()
+  const withoutPi = fakeAgents(['claude', 'codex', 'agy'])
+  const one = device()
+  const F = one.folder('flow')
+  one.run(given, { agents })
+  const away = one.run(given, { agents: withoutPi })
+  assert.equal(away.state.plugins.flow.agents.pi, '?flow-market')
+  const back = one.run(given, { agents })
+  assert.deepEqual(back.calls, [`pi remove ${F}`, `pi install ${F}`])
+  assert.equal(back.state.plugins.flow.agents.pi, sumOf(given.root, 'flow'))
+  given.wanted.plugins.flow.agents = ['claude-code', 'codex', 'antigravity']
+  const narrowed = one.run(given, { agents: withoutPi })
+  assert.ok(narrowed.result.warnings.some((line) => /^Pi: no pi on PATH, so these plugins are not unregistered from it: flow\./.test(line)), narrowed.result.warnings.join('\n'))
+  assert.equal(narrowed.state.plugins.flow.agents.pi, '?flow-market')
+  one.run(given, { agents: withoutPi })
+  const removed = one.run({ wanted: null, root: given.root }, { agents })
+  assert.ok(removed.calls.includes(`pi remove ${F}`), removed.calls.join('\n'))
+})
+
+test('a registration under a new marketplace name that fails is tried again from scratch', () => {
+  const given = wholeDefault()
+  const agents = fakeAgents(['claude'])
+  const one = device()
+  one.run(given, { agents })
+  put(given.root, { 'plugins/flow/.claude-plugin/marketplace.json': JSON.stringify({ name: 'renamed', plugins: [{ name: 'flow', source: './' }] }) })
+  agents.failOn('claude', 'plugin install')
+  const failed = one.run(given, { agents })
+  assert.equal(failed.failed.length, 1)
+  assert.equal(failed.state.plugins.flow.agents['claude-code'], '?flow-market')
+  agents.heal('claude')
+  const again = one.run(given, { agents })
+  assert.deepEqual(again.calls, [
+    'claude plugin uninstall flow@flow-market', 'claude plugin marketplace remove flow-market',
+    `claude plugin marketplace add ${one.folder('flow')}`, 'claude plugin install flow@renamed',
+  ])
+  assert.deepEqual(one.run(given, { agents }).calls, [])
+})
+
+test('a hook file of white space only is read as empty', () => {
+  const { root, wanted } = makeDefault({})
+  wholePlugin(root, 'quiet', { hooks: { hooks: {} } })
+  wanted.plugins.quiet = { source: 'github:x/quiet', install: 'plugin' }
+  const one = device()
+  put(one.home, { '.codex/hooks.json': '\n' })
+  assert.doesNotThrow(() => one.run({ root, wanted }, { agents: fakeAgents() }))
+})
+
+test('claims carried through a files-only run keep their order, so remove still lets dependents go first', () => {
+  const { root, wanted } = makeDefault({})
+  wholePlugin(root, 'base', { command: 'base', hooks: null })
+  wholePlugin(root, 'needy', { command: 'needy', hooks: null, needs: ['base'] })
+  wanted.plugins.base = { source: 'github:x/base', install: 'plugin', agents: ['pi'] }
+  wanted.plugins.needy = { source: 'github:x/needy', install: 'plugin', agents: ['pi'] }
+  const agents = fakeAgents()
+  const one = device()
+  one.run({ root, wanted }, { agents })
+  const { wanted: without } = makeDefault({})
+  one.run({ root, wanted: without }, { agents, filesOnly: true })
+  assert.deepEqual(one.run({ root, wanted: null }, { agents }).calls, ['needy', 'base'].map((name) => `pi remove ${one.folder(name)}`))
 })

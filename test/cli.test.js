@@ -541,9 +541,10 @@ test('a whole plugin: agents register it, its command runs, an update registers 
   assert.equal(first.code, 0, first.both)
   assert.deepEqual(agents.calls(), [
     `claude plugin marketplace add ${folder}`, 'claude plugin install flow@flow-market',
-    `codex plugin marketplace add ${folder}`, 'codex plugin add flow@flow-market',
+    'codex plugin marketplace remove flow-market', `codex plugin marketplace add ${folder}`, 'codex plugin add flow@flow-market',
     `pi install ${folder}`, `agy plugin install ${folder}`,
   ])
+  assert.doesNotMatch(first.both, /skipped/, 'clearing a name that is not there is not shown')
   assert.equal(runTool(device), 'tool v1')
   assert.deepEqual(codexHooks(device), FLOW_HOOKS)
   assert.ok(!existsSync(join(device.home, '.claude/skills/a')), 'the agent\'s plugin system lists a whole plugin\'s skills')
@@ -586,6 +587,9 @@ test('--files-only sets up files and links and runs no agent\'s command, on a fi
   const check = agentSetup(device, ['check', '--files-only'])
   assert.equal(check.code, 0, check.both)
   assert.match(check.out, /nothing to do/)
+  const update = agentSetup(device, ['update', '--files-only'], { tool: join(unpack(await wholeBundle('tool v2', '1.1.0')), 'bin/agent-setup.js'), fetched: true })
+  assert.equal(update.code, 0, update.both)
+  assert.equal(runTool(device), 'tool v2')
   assert.deepEqual(agents.calls(), [])
   assert.equal(stateOf(device).plugins, undefined)
   const plain = agentSetup(device, ['check'])
@@ -612,4 +616,14 @@ test('a plugin command an agent refuses: exit 1, the rest is set up, and the nex
   const second = agentSetup(device, [])
   assert.equal(second.code, 0, second.both)
   assert.deepEqual(agents.calls().map((line) => line.split(' ').slice(0, 3).join(' ')), ['claude plugin marketplace', 'claude plugin install'])
+})
+
+test('with an agent missing, a run names it and check exits 0', async () => {
+  const agents = fakeAgents(['claude', 'codex', 'agy'])
+  const device = withAgents(makeDevice({ npm: false }), agents)
+  const first = agentSetup(device, [], { tool: join(unpack(await wholeBundle('tool v1', '1.0.0')), 'bin/agent-setup.js') })
+  assert.equal(first.code, 0, first.both)
+  assert.match(first.both, /Pi: no pi on PATH, so these plugins are not registered or checked in it: flow\./)
+  const check = agentSetup(device, ['check'])
+  assert.equal(check.code, 0, check.both)
 })

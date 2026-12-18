@@ -43,6 +43,14 @@ const REGISTRARS = {
 
 // What this tool records for an agent that holds a plugin: the plugin's checksum, and for an agent that keeps the
 // real folder, the copy of this tool it was registered from.
+// A claim kept while the agent's command was not found, or after a registration under another marketplace failed:
+// the marketplace the plugin was registered under, marked. The next run that finds the command lets that go and
+// registers the plugin afresh.
+const UNCHECKED = '?'
+const unchecked = (marketplace) => `${UNCHECKED}${marketplace}`
+const isUnchecked = (had) => had.startsWith(UNCHECKED)
+const registeredUnder = (had, marketplace) => (isUnchecked(had) ? had.slice(UNCHECKED.length) : marketplace)
+
 const claimFor = (id, checksum, copy) => (REGISTRARS[id].again === 'copy' && copy ? `${checksum} in ${copy}` : checksum)
 
 function isStale(id, had, checksum, copy) {
@@ -102,6 +110,7 @@ function planRegistrations({ whole, unread, state, env, home, filesOnly, copy },
   const earlier = state.plugins ?? {}
   const commands = Object.fromEntries(Object.entries(APPS).map(([id, app]) => [id, filesOnly ? undefined : findExecutable(app.command, env.PATH)]))
   const unregistered = Object.fromEntries(Object.keys(APPS).map((id) => [id, []]))
+  const notLetGo = Object.fromEntries(Object.keys(APPS).map((id) => [id, []]))
   const claim = (name, marketplace, id, value) => {
     next[name] ??= { marketplace, agents: {} }
     next[name].agents[id] = value
@@ -111,27 +120,33 @@ function planRegistrations({ whole, unread, state, env, home, filesOnly, copy },
     plugin: { name, app: id }, ...extra,
   })
   // An uninstall that fails is named once and let go: what it would take off is no longer this tool's to keep.
-  const letGo = (id, name, what, commandLines) => {
-    for (const argv of commandLines) run(id, name, what, argv, { letGo: true })
+  const letGo = (id, name, what, commandLines, extra = {}) => {
+    for (const argv of commandLines) run(id, name, what, argv, { letGo: true, ...extra })
   }
   for (const plugin of whole) {
     const { name, marketplace, checksum } = plugin
     const before = earlier[name]
-    const moved = before && before.marketplace !== marketplace
     for (const id of Object.keys(APPS)) {
       const registrar = REGISTRARS[id]
       const had = before?.agents?.[id]
+      const from = had === undefined ? undefined : registeredUnder(had, before.marketplace)
       const command = commands[id]
       const wants = plugin.agents.includes(id)
       if (filesOnly) {
         if (had !== undefined) claim(name, before.marketplace, id, had)
       } else if (!command) {
-        // The claim goes: an agent that comes back may be a fresh one, so it is registered again then.
+        // What the agent holds is not known until its command is found again; until then the claim is kept, so a
+        // later run can still let it go.
+        if (had !== undefined) claim(name, marketplace, id, unchecked(from))
         if (wants) unregistered[id].push(name)
+        else if (had !== undefined) notLetGo[id].push(name)
       } else if (!wants) {
-        if (had !== undefined) letGo(id, name, 'unregister', registrar.drop(command, { ...plugin, marketplace: before.marketplace }))
-      } else if (had === undefined || moved) {
-        if (had !== undefined) letGo(id, name, 'unregister', registrar.drop(command, { ...plugin, marketplace: before.marketplace }))
+        if (had !== undefined) letGo(id, name, 'unregister', registrar.drop(command, { ...plugin, marketplace: from }))
+      } else if (had === undefined || isUnchecked(had) || from !== marketplace) {
+        if (had !== undefined) letGo(id, name, 'unregister', registrar.drop(command, { ...plugin, marketplace: from }))
+        // A name the agent already holds from another source would be refused, or would keep that source's files.
+        // On a fresh device there is nothing to clear, so its failure is not shown.
+        if (from !== marketplace) letGo(id, name, 'clear the name for', registrar.clear?.(command, plugin) ?? [], { quiet: true })
         const adds = registrar.add(command, plugin)
         const drops = registrar.drop(command, plugin).reverse()
         adds.forEach((argv, index) => run(id, name, 'register', argv, { undo: drops[index] }))
@@ -147,24 +162,38 @@ function planRegistrations({ whole, unread, state, env, home, filesOnly, copy },
     }
   }
   const wantedNames = new Set(whole.map((plugin) => plugin.name))
+  const carried = new Map()
   // Last registered, first unregistered: a plugin goes before the ones it depends on.
   for (const [name, before] of Object.entries(earlier).reverse()) {
     if (wantedNames.has(name)) continue
     if (unread.has(name) || filesOnly) {
-      next[name] = structuredClone(before)
+      carried.set(name, structuredClone(before))
       continue
     }
-    for (const id of Object.keys(before.agents ?? {})) {
+    for (const [id, had] of Object.entries(before.agents ?? {})) {
       if (!REGISTRARS[id]) continue
-      const gone = { name, marketplace: before.marketplace, folder: join(home, INSTALLED_PLUGINS, name) }
-      if (commands[id]) letGo(id, name, 'unregister', REGISTRARS[id].drop(commands[id], gone))
-      else part.warnings.push(`${APPS[id].name} is not installed, so plugin ${name} is not unregistered from it`)
+      const gone = { name, marketplace: registeredUnder(had, before.marketplace), folder: join(home, INSTALLED_PLUGINS, name) }
+      if (commands[id]) {
+        letGo(id, name, 'unregister', REGISTRARS[id].drop(commands[id], gone))
+        continue
+      }
+      if (!carried.has(name)) carried.set(name, { marketplace: before.marketplace, agents: {} })
+      carried.get(name).agents[id] = unchecked(gone.marketplace)
+      notLetGo[id].push(name)
     }
   }
-  for (const [id, names] of Object.entries(unregistered)) {
-    if (names.length === 0) continue
+  // Carried claims keep the order they had, which is the order they were registered in.
+  for (const name of Object.keys(earlier)) {
+    if (carried.has(name)) next[name] = carried.get(name)
+  }
+  for (const id of Object.keys(APPS)) {
     const { name, command } = APPS[id]
-    part.warnings.push(`${name} is not installed (no ${command} on PATH), so these plugins are not registered in it: ${names.join(', ')}. A later run registers them.`)
+    if (unregistered[id].length > 0) {
+      part.warnings.push(`${name}: no ${command} on PATH, so these plugins are not registered or checked in it: ${unregistered[id].join(', ')}. A run that finds it does so.`)
+    }
+    if (notLetGo[id].length > 0) {
+      part.warnings.push(`${name}: no ${command} on PATH, so these plugins are not unregistered from it: ${notLetGo[id].join(', ')}. A run that finds it does so.`)
+    }
   }
   if (Object.keys(next).length > 0) part.state.plugins = next
 }
@@ -211,7 +240,7 @@ function planCodexHooks({ whole, unread, state, home, backups }, part) {
     // The file is ours to take away again only if this tool made it.
     const created = here.kind === 'absent' || Boolean(earlier.created)
     const anyClaim = Object.keys(merged.claimed).length > 0
-    const holdsNothing = Object.values(JSON.parse(merged.text || '{}')).every((value) => typeof value === 'object' && value !== null && Object.keys(value).length === 0)
+    const holdsNothing = Object.values(JSON.parse(merged.text.trim() === '' ? '{}' : merged.text)).every((value) => typeof value === 'object' && value !== null && Object.keys(value).length === 0)
     if (created && here.kind === 'file' && !anyClaim && holdsNothing) {
       part.changes.push({ do: 'remove', path, why: 'Codex hooks of plugins given back', asks: true, seen: fingerprint(here) })
     } else if (merged.text !== text) {
@@ -241,7 +270,8 @@ export function planPlugins({ wanted, root, home, state, env = {}, backups, file
 }
 
 // A plugin whose command failed keeps the claim it had before this run, or none: the state never claims what
-// failed, and the next run tries again. A command that was let go is not tried again.
+// failed, and the next run tries again. A command that was let go is not tried again. A claim under another
+// marketplace was let go in this run, so it comes back marked: the next run lets it go again and registers afresh.
 export function keepEarlierPluginClaims(next, earlier, failed) {
   const plugins = structuredClone(next.plugins ?? {})
   for (const { change } of failed) {
@@ -249,8 +279,10 @@ export function keepEarlierPluginClaims(next, earlier, failed) {
     const { name, app } = change.plugin
     const before = earlier?.plugins?.[name]
     const entry = plugins[name] ?? { marketplace: before?.marketplace, agents: {} }
-    if (before?.agents?.[app] === undefined) delete entry.agents[app]
-    else entry.agents[app] = before.agents[app]
+    const had = before?.agents?.[app]
+    if (had === undefined) delete entry.agents[app]
+    else if (isUnchecked(had) || before.marketplace === entry.marketplace) entry.agents[app] = had
+    else entry.agents[app] = unchecked(before.marketplace)
     if (Object.keys(entry.agents).length > 0) plugins[name] = entry
     else delete plugins[name]
   }

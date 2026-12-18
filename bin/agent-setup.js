@@ -46,6 +46,7 @@ const blocking = (failed) => failed.filter(({ change }) => !change.letGo)
 
 function showFailed(failed) {
   for (const { change, error } of failed) {
+    if (change.quiet) continue
     say(`${change.letGo ? 'skipped' : 'cannot'}: ${shown(change.path)} - ${change.why}: ${error.message}`)
   }
 }
