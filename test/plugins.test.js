@@ -166,3 +166,165 @@ test('registering again: clearing Codex\'s old folder may fail and is let go; a 
   agents.heal('codex')
   assert.equal(one.run(given, { agents, copy: 'c3' }).calls.length, 3)
 })
+
+test('a command name that is taken is left and named, and nothing is written through it', () => {
+  const given = wholeDefault()
+  wholePlugin(given.root, 'other', { hooks: null })
+  wholePlugin(given.root, 'selfish', { command: 'agent-setup', hooks: null })
+  given.wanted.plugins.other = { source: 'github:x/other', install: 'plugin' }
+  given.wanted.plugins.selfish = { source: 'github:x/selfish', install: 'plugin' }
+  const one = device()
+  mkdirSync(one.at('.local/bin'), { recursive: true })
+  const elsewhere = join(one.home, 'elsewhere')
+  writeFileSync(elsewhere, 'the owner\'s own tool\n')
+  symlinkSync(elsewhere, one.at('.local/bin/tool'))
+  const agents = fakeAgents()
+  const { result, calls } = one.run(given, { agents })
+  const whyOf = (path) => result.left.filter((item) => item.path === one.at(path)).map((item) => item.why)
+  assert.equal(whyOf('.local/bin/tool').length, 2)
+  assert.match(whyOf('.local/bin/tool')[0], /command name tool is taken by plugin flow/)
+  assert.match(whyOf('.local/bin/tool')[1], /a link we did not make is there/)
+  assert.match(whyOf('.local/bin/agent-setup')[0], /selfish.*this tool's own/)
+  assert.equal(readlinkSync(one.at('.local/bin/tool')), elsewhere)
+  assert.equal(readFileSync(elsewhere, 'utf8'), 'the owner\'s own tool\n')
+  assert.ok(calls.includes('claude plugin install flow@flow-market'), 'the plugin is registered all the same')
+})
+
+test('Codex\'s hook file with entries of others: they keep their place, ours go last, and a backup is kept', () => {
+  const given = wholeDefault()
+  const one = device()
+  put(one.home, { '.codex/hooks.json': JSON.stringify({ hooks: { SessionStart: [HERDR], PreToolUse: [HAND], Stop: [HAND, HERDR] } }, null, 2) + '\n' })
+  const { result } = one.run(given, { agents: fakeAgents() })
+  assert.deepEqual(hooksOn(one), { SessionStart: [HERDR], PreToolUse: [HAND, ...FLOW_HOOKS.hooks.PreToolUse], Stop: [HAND, HERDR, ...FLOW_HOOKS.hooks.Stop] })
+  const write = result.changes.find((change) => change.path === one.at('.codex/hooks.json'))
+  assert.deepEqual(JSON.parse(readFileSync(write.backup, 'utf8')).hooks.Stop, [HAND, HERDR])
+  assert.equal(write.asks, false)
+})
+
+test('a hook file that is not valid JSON is left byte for byte and named, and the rest is done', () => {
+  const given = wholeDefault()
+  const one = device()
+  put(one.home, { '.codex/hooks.json': '{ "hooks": nope' })
+  const agents = fakeAgents()
+  const { result, state, calls } = one.run(given, { agents })
+  assert.equal(readFileSync(one.at('.codex/hooks.json'), 'utf8'), '{ "hooks": nope')
+  assert.deepEqual(result.left.map((item) => [item.path, /not valid JSON; left as it is/.test(item.why)]), [[one.at('.codex/hooks.json'), true]])
+  assert.equal(state.codexHooks, undefined)
+  assert.equal(calls.length, 6)
+  assert.ok(isLink(one.at('.local/bin/tool')))
+})
+
+test('a plugin that leaves the default is unregistered; its command and hooks go, and others\' hooks stay', () => {
+  const given = wholeDefault()
+  const agents = fakeAgents()
+  const one = device()
+  const F = one.folder('flow')
+  put(one.home, { '.codex/hooks.json': JSON.stringify({ hooks: { SessionStart: [HERDR] } }, null, 2) + '\n' })
+  one.run(given, { agents })
+  delete given.wanted.plugins.flow
+  agents.failOn('pi', 'remove')
+  const gone = one.run(given, { agents })
+  assert.deepEqual(gone.calls, [
+    'claude plugin uninstall flow@flow-market', 'claude plugin marketplace remove flow-market',
+    'codex plugin remove flow@flow-market', 'codex plugin marketplace remove flow-market',
+    `pi remove ${F}`,
+    'agy plugin uninstall flow',
+  ])
+  assert.deepEqual(gone.failed.map(({ change }) => [change.plugin.app, change.letGo]), [['pi', true]])
+  assert.ok(!isLink(one.at('.local/bin/tool')))
+  assert.deepEqual(hooksOn(one), { SessionStart: [HERDR] })
+  assert.equal(gone.state.plugins, undefined)
+  assert.equal(gone.state.codexHooks, undefined)
+  assert.deepEqual(one.run(given, { agents }).result.changes, [])
+})
+
+test('remove unregisters every plugin and takes away a hook file this tool made', () => {
+  const given = wholeDefault()
+  const agents = fakeAgents()
+  const one = device()
+  one.run(given, { agents })
+  const removed = one.run({ wanted: null, root: given.root }, { agents })
+  assert.equal(removed.calls.length, 6)
+  assert.ok(!existsSync(one.at('.codex/hooks.json')))
+  assert.ok(!isLink(one.at('.local/bin/tool')))
+  assert.deepEqual(removed.result.left, [])
+  assert.equal(removed.state.plugins, undefined)
+})
+
+test('a plugin limited to some agents is registered only there, and leaves an agent it is no longer for', () => {
+  const given = wholeDefault({ agents: ALL })
+  const agents = fakeAgents()
+  const one = device()
+  one.run(given, { agents })
+  given.wanted.plugins.flow.agents = ['claude-code', 'antigravity']
+  const narrowed = one.run(given, { agents })
+  assert.deepEqual(narrowed.calls, ['codex plugin remove flow@flow-market', 'codex plugin marketplace remove flow-market', `pi remove ${one.folder('flow')}`])
+  assert.deepEqual(Object.keys(narrowed.state.plugins.flow.agents), ['claude-code', 'antigravity'])
+  assert.ok(!existsSync(one.at('.codex/hooks.json')), 'no Codex, no Codex hooks')
+  const fresh = device()
+  const only = fresh.run(wholeDefault({ agents: ['codex', 'pi'] }), { agents })
+  assert.deepEqual(only.calls.map((line) => line.split(' ')[0]), ['codex', 'codex', 'pi'])
+  assert.deepEqual(only.result.warnings, [])
+})
+
+test('with filesOnly no command runs: links and the hook file are written, and what agents hold is left', () => {
+  const given = wholeDefault()
+  given.wanted.mcp = { context7: { command: 'npx', args: ['-y', 'context7'] } }
+  const agents = fakeAgents()
+  const fresh = device()
+  const first = fresh.run(given, { agents, filesOnly: true })
+  assert.deepEqual(first.calls, [])
+  assert.ok(!first.result.changes.some((change) => change.do === 'run'))
+  assert.deepEqual([first.result.left, first.result.warnings], [[], []])
+  assert.ok(isLink(fresh.at('.local/bin/tool')))
+  assert.deepEqual(hooksOn(fresh), FLOW_HOOKS.hooks)
+  assert.deepEqual(JSON.parse(readFileSync(fresh.at('.claude.json'), 'utf8')).mcpServers.context7.command, 'npx')
+  assert.equal(first.state.plugins, undefined)
+  const registered = fresh.run(given, { agents })
+  assert.ok(registered.calls.includes('claude plugin install flow@flow-market'), 'a later plain run registers')
+  const again = fresh.run(given, { agents, filesOnly: true, copy: 'c9' })
+  assert.deepEqual(again.calls, [])
+  assert.deepEqual(again.state.plugins, registered.state.plugins)
+  delete given.wanted.plugins.flow
+  assert.deepEqual(fresh.run(given, { agents, filesOnly: true }).state.plugins, registered.state.plugins)
+})
+
+test('a plugin that cannot be read from the copy keeps what the device holds for it', () => {
+  const given = wholeDefault()
+  const agents = fakeAgents()
+  const one = device()
+  const first = one.run(given, { agents })
+  rmSync(join(given.root, 'plugins/flow/.claude-plugin/marketplace.json'))
+  const broken = one.run(given, { agents })
+  assert.deepEqual(broken.calls, [])
+  assert.match(broken.result.left.find((item) => item.path === join(given.root, 'plugins/flow')).why, /flow cannot be registered.*marketplace\.json/)
+  assert.deepEqual(broken.state.plugins, first.state.plugins)
+  assert.deepEqual(hooksOn(one), FLOW_HOOKS.hooks)
+  rmSync(join(given.root, 'plugins/flow'), { recursive: true })
+  const missing = one.run(given, { agents })
+  assert.deepEqual(missing.calls, [])
+  assert.deepEqual(missing.state.plugins, first.state.plugins)
+  assert.deepEqual(hooksOn(one), FLOW_HOOKS.hooks)
+  assert.ok(isLink(one.at('.local/bin/tool')))
+})
+
+test('a marketplace that changed its name is left under the old name and registered under the new', () => {
+  const given = wholeDefault()
+  const agents = fakeAgents(['claude'])
+  const one = device()
+  one.run(given, { agents })
+  put(given.root, { 'plugins/flow/.claude-plugin/marketplace.json': JSON.stringify({ name: 'renamed', plugins: [{ name: 'flow', source: './' }] }) })
+  const moved = one.run(given, { agents })
+  assert.deepEqual(moved.calls, [
+    'claude plugin uninstall flow@flow-market', 'claude plugin marketplace remove flow-market',
+    `claude plugin marketplace add ${one.folder('flow')}`, 'claude plugin install flow@renamed',
+  ])
+  assert.equal(moved.state.plugins.flow.marketplace, 'renamed')
+})
+
+test('a device with no whole plugin keeps a state without the new keys', () => {
+  const { root, wanted } = makeDefault({ tutor: {} })
+  const one = device()
+  const { state } = one.run({ root, wanted }, { agents: fakeAgents() })
+  assert.deepEqual(Object.keys(state), ['version', 'files', 'links', 'settings', 'mcp'])
+})
