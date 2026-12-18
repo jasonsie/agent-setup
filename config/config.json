@@ -4,9 +4,10 @@
       "model": "opus",
       "effortLevel": "high",
       "advisorModel": "opus",
-      "permissions": {"defaultMode": "auto", "allow": ["Bash(gh issue comment:*)", "Bash(kill *)"]},
+      "permissions": {"defaultMode": "auto", "allow": ["Bash(gh issue comment:*)", "Bash(kill *)", "Bash(agent-flow approve:*)"]},
       "worktree": {"baseRef": "head"},
       "sandbox": {"enabled": false},
+      "statusLine": {"type": "command", "command": "~/.local/bin/agent-flow statusline", "padding": 0},
       "theme": "dark-daltonized",
       "tui": "fullscreen",
       "enableWorkflows": true,
@@ -55,12 +56,13 @@
     },
     "antigravity": {
       "enableTerminalSandbox": true,
+      "statusLine": {"type": "command", "command": "~/.local/bin/agent-flow statusline"},
       "allowNonWorkspaceAccess": true,
       "model": "Gemini 4 Neon (XHigh)",
       "permissions": {
         "allow": [
           "command(git grep)", "command(git status)", "command(git worktree)", "command(git ls-files)", "command(grep)",
-          "command(ls)", "command(gh)", "command(agy)", "unsandboxed(agy)"
+          "command(ls)", "command(gh)", "command(agy)", "unsandboxed(agy)", "command(agent-flow)"
         ]
       }
     }
@@ -151,6 +153,55 @@
       }
     },
     "addyosmani-pattern-dev": {"source": "github:sieener/addyosmani-pattern-dev", "tag": "addyosmani-pattern-dev--v1.0.0-sieener.3", "commit": "d9c719bf932a65b8e0f0dfe08be6c0423ebb61a2", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"},
-    "mount-plan": {"source": "github:jasonsie/mount-plan", "tag": "mount-plan--v0.1.0", "commit": "537d422450163527fc81f05c4edb1a0367c62ee2", "checksum": "sha256-tree:ed17037bfa6da6ce4d19c046316245dcfe078da1ed95e346aa0fd1e3a4b92890"}
+    "mount-plan": {"source": "github:jasonsie/mount-plan", "tag": "mount-plan--v0.1.0", "commit": "537d422450163527fc81f05c4edb1a0367c62ee2", "checksum": "sha256-tree:ed17037bfa6da6ce4d19c046316245dcfe078da1ed95e346aa0fd1e3a4b92890"},
+    "web-clipper": {"source": "github:jasonsie/web-clipper", "tag": "web-clipper--v2.3.0", "install": "plugin", "commit": "b57770eb0f561b1550df6c73fcc679c7f7d435dc", "checksum": "sha256-tree:25a8cb958a91fc9c884e9bea32051ede578a689c18931206ae02ca764ab5e10f"},
+    "zkfy": {
+      "source": "github:jasonsie/zkfy",
+      "tag": "zkfy--v1.14.0",
+      "install": "plugin",
+      "commit": "c5cb4633ea0dadac8304411f89195e6a162543ae",
+      "checksum": "sha256-tree:8cdaf7a3cee97bda293f785bfcff800bbadc93c634976812da48659f61643517",
+      "accepted": {
+        "hidden-text docs/CODEMAPS/plugin.md feeaa3d7a747bb6ecb6695194b913cb8": "A generated-on comment at the top of a doc.",
+        "skips-safety skills/note-update/SKILL.md ed458efd2eae195a3050750c5877204d": "A line that says never to use --no-verify.",
+        "hidden-text skills/notion-to-zk/SKILL.md 25ffc56acf02d4cbf1dc0bfdba55fa73": "A marker comment named in inline code, not run.",
+        "skips-safety skills/source-to-zk/SKILL.md af29cdfc809c2bee1d911b8c9945d3ca": "A line that says never to use --no-verify.",
+        "skips-safety skills/source-to-zk/SKILL.md af75b858f2b17fd5b7feb866195e4dcf": "A line that says never to use --no-verify.",
+        "hidden-text skills/vault-lint/references/checks.md 7d8ea19bf350470c3c78b6d74680815b": "A marker comment named in inline code, not run.",
+        "hidden-text skills/vault-lint/references/checks.md a69f392405f51765f30b1160dbd001ae": "A marker comment named in inline code, not run."
+      }
+    },
+    "daily-log": {
+      "source": "github:jasonsie/daily-log-plugin",
+      "tag": "daily-log--v1.1.0",
+      "install": "plugin",
+      "commit": "20202e2c3396c31eb8d7603e11a2f92dea7439ee",
+      "checksum": "sha256-tree:791e8aefa811ecf8a93151e86b7a916714dfaac30e5b4a80d0e1928909e14ff4",
+      "accepted": {
+        "hidden-text skills/daily-log/LOG-FORMAT.md 38a1ac4a3f51ac9d9d1bcd747bef517b": "Names the weekly-report markers."
+      }
+    },
+    "web-teardown": {
+      "source": "github:jasonsie/web-teardown",
+      "tag": "web-teardown--v0.1.0",
+      "install": "plugin",
+      "commit": "7e3c1b53daeec72834a22cda2fb05c48b588d5a6",
+      "checksum": "sha256-tree:55b2b52b999433007a3efb96927499d7d9fb76c37730776ac4a2873a38ba9101",
+      "accepted": {
+        "hidden-text skills/web-teardown/references/rendering.md 8df96607b5d773e42e50f536c6dac492": "HTML comment markers of Vue, React and Lit, listed in a table to help spot them.",
+        "hidden-text skills/web-teardown/references/rendering.md 0488b840b6d4fd1a4b7083b642ea7f60": "HTML comment markers of Vue, React and Lit, listed in a table to help spot them.",
+        "hidden-text skills/web-teardown/references/rendering.md 432c552f9559792d79d346822a9e59b4": "HTML comment markers of Vue, React and Lit, listed in a table to help spot them."
+      }
+    },
+    "agent-flow": {
+      "source": "github:jasonsie/agent-flow",
+      "tag": "agent-flow--v0.1.0",
+      "install": "plugin",
+      "commit": "ba3c039f536d6714067b4d078c33c4eaf6d16779",
+      "checksum": "sha256-tree:e521db52e13b8bf71a3d0ea39aab2ccfdb919c2cbde9342c35c69e4ec7daa5c6",
+      "accepted": {
+        "deletes-home scripts/tests/test_worktree_guard.py ff2e81757a8eb44e17add8e90925befa": "A test that checks the guard refuses rm -rf; nothing runs it."
+      }
+    }
   }
 }
