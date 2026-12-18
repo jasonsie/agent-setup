@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
-  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
+  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
@@ -106,7 +107,7 @@ function skillName(item, folder) {
 
 // The default `skills/` folder and what the manifest's `skills` adds to it, each listed path a skill folder or a
 // folder of them.
-function skillFolders(item) {
+export function skillFolders(item) {
   const folders = []
   const base = join(item, 'skills')
   if (isRealFolder(base)) folders.push(...skillsIn(item, base))
@@ -124,14 +125,32 @@ function skillFolders(item) {
   return found
 }
 
-function copyKept(from, to, shown) {
+// The plain file a link inside `plugin` leads to. A repo often links one of its files to another (CLAUDE.md to
+// AGENTS.md); a link that leaves the plugin, leads nowhere, or names a folder is refused.
+function fileBehind(link, shown, plugin) {
+  let target
+  try {
+    target = realpathSync(link)
+  } catch {
+    throw new Error(`${shown} is a link to nothing`)
+  }
+  if (!target.startsWith(plugin + sep)) throw new Error(`${shown} is a link that leaves the plugin`)
+  if (!lstatSync(target).isFile()) throw new Error(`${shown} is a link to something that is not a plain file`)
+  return target
+}
+
+// Copies files and folders, never a link. With `plugin` (the real path of the plugin being copied whole), a link to
+// one of the plugin's own files becomes a copy of that file; any other link is refused.
+function copyKept(from, to, shown, plugin) {
   const entry = lstatSync(from)
-  if (entry.isSymbolicLink()) throw new Error(`${shown} is a link`)
-  if (entry.isDirectory()) {
+  if (entry.isSymbolicLink()) {
+    if (!plugin) throw new Error(`${shown} is a link`)
+    copyKept(fileBehind(from, shown, plugin), to, shown)
+  } else if (entry.isDirectory()) {
     mkdirSync(to)
     for (const name of readdirSync(from).sort()) {
       const child = join(from, name)
-      if (!isLitter(name, lstatSync(child))) copyKept(child, join(to, name), `${shown}/${name}`)
+      if (!isLitter(name, lstatSync(child))) copyKept(child, join(to, name), shown ? `${shown}/${name}` : name, plugin)
     }
   } else if (entry.isFile()) {
     copyFileSync(from, to)
@@ -145,9 +164,10 @@ function licenceFiles(item) {
   return readdirSync(item).filter(name => LICENCE_FILE.test(name) && !isRealFolder(join(item, name))).sort()
 }
 
-// Downloads `source` at `commit` and writes only its skill folders and root licence files into `into`, which it
-// replaces: `<into>/<skill>/...` per skill, licences at `<into>/`.
-export async function fetchPlugin({ source, commit, into, download = downloadCommit }) {
+// Downloads `source` at `commit` into `into`, which it replaces. Only its skill folders and root licence files are
+// kept, `<into>/<skill>/...` per skill and licences at `<into>/`; with `whole`, every file, where the plugin has it.
+// What is written holds no link.
+export async function fetchPlugin({ source, commit, into, download = downloadCommit, whole = false }) {
   parseSource(source)
   if (!COMMIT.test(commit ?? '')) throw new Error(`commit "${commit}" is not a 40-character commit id`)
   if (lstatOrNull(into)?.isSymbolicLink()) throw new Error(`${into} is a link`)
@@ -157,17 +177,46 @@ export async function fetchPlugin({ source, commit, into, download = downloadCom
     mkdirSync(repo)
     extractTarball(await download({ source, commit }), repo)
     const skills = skillFolders(repo)
-    if (skills.size === 0) throw new Error(`${source} has no skill folders`)
     const kept = join(work, 'kept')
-    mkdirSync(kept)
-    for (const [name, folder] of skills) copyKept(folder, join(kept, name), relative(repo, folder) || '.')
-    for (const name of licenceFiles(repo)) copyKept(join(repo, name), join(kept, name), name)
+    if (whole) {
+      rmSync(join(repo, '.git'), { recursive: true, force: true })
+      copyKept(repo, kept, '', realpathSync(repo))
+    } else {
+      if (skills.size === 0) throw new Error(`${source} has no skill folders`)
+      mkdirSync(kept)
+      for (const [name, folder] of skills) copyKept(folder, join(kept, name), relative(repo, folder) || '.')
+      for (const name of licenceFiles(repo)) copyKept(join(repo, name), join(kept, name), name)
+    }
     rmSync(into, { recursive: true, force: true })
     mkdirSync(join(into, '..'), { recursive: true })
     copyKept(kept, into, '')
   } finally {
     rmSync(work, { recursive: true, force: true })
   }
+}
+
+// The names a whole plugin is registered under: its own and its marketplace's. Each agent's plugin system is handed
+// the plugin's folder, so the marketplace must list the plugin at "./". Throws what stops that, as "its ...".
+export function pluginManifest(folder, name) {
+  const read = file => {
+    const path = join(folder, '.claude-plugin', file)
+    if (!isRealFile(path)) throw new Error(`it has no .claude-plugin/${file}`)
+    try {
+      return JSON.parse(readFileSync(path, 'utf8'))
+    } catch {
+      throw new Error(`its .claude-plugin/${file} is not valid JSON`)
+    }
+  }
+  const plugin = read('plugin.json')
+  const market = read('marketplace.json')
+  if (plugin?.name !== name) throw new Error(`its plugin.json names it ${JSON.stringify(plugin?.name)}, not ${name}`)
+  if (typeof market?.name !== 'string' || !SKILL_NAME.test(market.name)) {
+    throw new Error(`its marketplace name ${JSON.stringify(market?.name)} is not a plain name`)
+  }
+  const listed = (Array.isArray(market.plugins) ? market.plugins : []).find(entry => entry?.name === name)
+  if (!listed) throw new Error(`its marketplace.json does not list ${name}`)
+  if (listed.source !== './') throw new Error(`its marketplace.json lists ${name} at ${JSON.stringify(listed.source)}, not "./"`)
+  return { name, marketplace: market.name }
 }
 
 // The commit a tag points to, from `git ls-remote` lines. An annotated tag lists its own object and the commit it

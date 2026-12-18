@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, symlinkSync, chmodSync, lstatSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fetchPlugin, rewriteEntry, commitOfTag, approve, checkAll } from '../src/approve.js'
+import { fetchPlugin, pluginManifest, rewriteEntry, commitOfTag, approve, checkAll } from '../src/approve.js'
 import { build } from '../src/bundle.js'
 import { loadDefault } from '../src/config.js'
 import { treeChecksum } from '../src/files.js'
@@ -46,17 +46,19 @@ function treeOf(folder, prefix = '') {
 const SKILL = name => `---\nname: ${name}\n---\nbody\n`
 
 // The checksum approve records for these files: that of the files fetchPlugin keeps.
-async function checksumOf(files) {
+async function checksumOf(files, whole = false) {
   const cleanups = []
   const scratch = { after: cleanup => cleanups.push(cleanup) }
   try {
     const into = join(tempFolder(scratch), 'out')
-    await fetchPlugin({ source: 'github:o/r', commit: COMMIT, into, download: downloading(tarballOf(scratch, files)) })
+    await fetchPlugin({ source: 'github:o/r', commit: COMMIT, into, download: downloading(tarballOf(scratch, files)), whole })
     return treeChecksum(into)
   } finally {
     for (const cleanup of cleanups) cleanup()
   }
 }
+
+const checksumOfWhole = files => checksumOf(files, true)
 
 async function fetched(t, files, extra = {}) {
   const into = join(tempFolder(t), 'out')
@@ -517,4 +519,69 @@ test('approve shows a trailing control character of a finding as an escape', asy
   const network = networkOf(t, { [`github:o/r@${COMMIT}`]: hostile }, { 'github:o/r#v1': COMMIT })
   await approve({ root, name: 'outside', ...network })
   assert.match(network.printed.join('\n'), /a\/SKILL\.md:5: git commit --no-verify\\x0b\n/)
+})
+
+// ---- a plugin installed whole
+
+const MANIFESTS = (name, market = `${name}-market`, source = './') => ({
+  '.claude-plugin/plugin.json': JSON.stringify({ name, version: '1.0.0' }),
+  '.claude-plugin/marketplace.json': JSON.stringify({ name: market, plugins: [{ name, source }] }),
+})
+const wholeFiles = (extra = {}) => ({
+  ...MANIFESTS('outside'),
+  'bin/tool': { text: '#!/bin/sh\necho hi\n', mode: 0o755 },
+  'hooks/codex.json': '{"hooks": {}}\n',
+  'skills/a/SKILL.md': SKILL('a'),
+  'README.md': 'read me\n',
+  ...extra,
+})
+
+test('fetchPlugin whole keeps every file where the plugin has it, with run bits, and no litter', async t => {
+  const into = await fetched(t, wholeFiles({ '.git/config': 'x', '.DS_Store': 'x', 'bin/.DS_Store': 'x', 'scripts/__pycache__/m.pyc': 'x' }), { whole: true })
+  assert.deepEqual(treeOf(into), ['.claude-plugin/marketplace.json', '.claude-plugin/plugin.json', 'README.md',
+    'bin/tool', 'hooks/codex.json', 'skills/a/SKILL.md'])
+  assert.equal(lstatSync(join(into, 'bin/tool')).mode & 0o111, 0o111)
+  assert.equal(lstatSync(join(into, 'README.md')).mode & 0o111, 0)
+})
+
+// Repos link CLAUDE.md to AGENTS.md. What is installed holds no link: the file's bytes, under both names.
+test('fetchPlugin whole turns a link to a file of the plugin into a copy of it', async t => {
+  const files = wholeFiles({ 'AGENTS.md': 'rules\n', 'CLAUDE.md': { link: 'AGENTS.md' }, 'docs/run': { link: '../bin/tool' } })
+  const into = await fetched(t, files, { whole: true })
+  for (const path of ['CLAUDE.md', 'docs/run']) assert.ok(lstatSync(join(into, path)).isFile(), path)
+  assert.equal(readFileSync(join(into, 'CLAUDE.md'), 'utf8'), 'rules\n')
+  assert.equal(lstatSync(join(into, 'docs/run')).mode & 0o111, 0o111)
+  assert.equal(treeChecksum(into), await checksumOfWhole(files))
+})
+
+test('fetchPlugin whole refuses a link that leaves the plugin, leads nowhere or names a folder, and two skills with one name', async t => {
+  const withLink = (path, link) => fetched(t, wholeFiles({ [path]: { link } }), { whole: true })
+  await assert.rejects(withLink('docs/x', '/etc/hosts'), /docs\/x is a link that leaves the plugin/)
+  await assert.rejects(withLink('docs/x', '../..'), /docs\/x is a link that leaves the plugin/)
+  await assert.rejects(withLink('docs/x', 'gone.md'), /docs\/x is a link to nothing/)
+  const intoGit = wholeFiles({ '.git/config': 'x', 'docs/x': { link: '../.git/config' } })
+  await assert.rejects(fetched(t, intoGit, { whole: true }), /docs\/x is a link to nothing/)
+  await assert.rejects(withLink('more', 'skills'), /more is a link to something that is not a plain file/)
+  await assert.rejects(withLink('skills/b', 'a'), /skills\/b is a link/)
+  const twice = { '.claude-plugin/plugin.json': JSON.stringify({ name: 'outside', skills: ['./more'] }), 'more/a/SKILL.md': SKILL('a') }
+  await assert.rejects(fetched(t, wholeFiles(twice), { whole: true }), /two skills are named a/)
+})
+
+test('fetchPlugin whole takes a plugin with no skill', async t => {
+  const into = await fetched(t, { ...MANIFESTS('outside'), 'bin/tool': 'x' }, { whole: true })
+  assert.deepEqual(treeOf(into), ['.claude-plugin/marketplace.json', '.claude-plugin/plugin.json', 'bin/tool'])
+})
+
+test('pluginManifest gives the plugin and marketplace names, and says what stops a plugin being registered', async t => {
+  const at = async (files, name = 'outside') => pluginManifest(await fetched(t, files, { whole: true }), name)
+  assert.deepEqual(await at(wholeFiles()), { name: 'outside', marketplace: 'outside-market' })
+  const skill = { 'skills/a/SKILL.md': SKILL('a') }
+  await assert.rejects(at({ ...skill, '.claude-plugin/plugin.json': '{"name": "outside"}' }), /no \.claude-plugin\/marketplace\.json/)
+  await assert.rejects(at({ ...skill, '.claude-plugin/marketplace.json': '{}' }), /no \.claude-plugin\/plugin\.json/)
+  await assert.rejects(at({ ...skill, ...MANIFESTS('outside'), '.claude-plugin/plugin.json': '{' }), /plugin\.json is not valid JSON/)
+  await assert.rejects(at(wholeFiles(), 'other'), /names it "outside", not other/)
+  await assert.rejects(at({ ...skill, ...MANIFESTS('outside', 'm', './plugin') }), /lists outside at "\.\/plugin", not "\.\/"/)
+  await assert.rejects(at({ ...skill, ...MANIFESTS('outside', '--scope') }), /marketplace.*plain name/)
+  const unlisted = { ...MANIFESTS('outside'), '.claude-plugin/marketplace.json': JSON.stringify({ name: 'm', plugins: [{ name: 'else', source: './' }] }) }
+  await assert.rejects(at({ ...skill, ...unlisted }), /does not list outside/)
 })
