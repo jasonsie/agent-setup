@@ -126,6 +126,21 @@ test('a source without a tag is refused', () => {
   assert.match(loadError(p => { p.config.plugins.outside = { source: 'github:a/b' } }).message, /outside.*tag/)
 })
 
+test('install takes only "plugin", and needs a source', () => {
+  assert.match(loadError(p => { p.config.plugins.tutor.install = 'plugin' }).message, /tutor.*whole.*no source/)
+  const outside = install => p => { p.config.plugins.outside = { source: 'github:a/b', tag: 'v1', install } }
+  assert.match(loadError(outside('skills')).message, /outside.*install.*"skills".*"plugin"/)
+  assert.match(loadError(outside(true)).message, /outside.*install/)
+  const root = makeDefault(outside('plugin'))
+  try {
+    const { plugins } = loadDefault(root)
+    assert.equal(plugins.outside.install, 'plugin')
+    assert.equal('install' in plugins.tutor, false)
+  } finally {
+    rmSync(root, { recursive: true })
+  }
+})
+
 test('tutor without house-style is refused', () => {
   const error = loadError(p => {
     delete p.config.plugins['house-style']

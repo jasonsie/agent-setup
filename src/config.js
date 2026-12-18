@@ -11,7 +11,7 @@ export class ConfigError extends Error {
 
 const AGENT_IDS = Object.keys(APPS)
 const TOP_LEVEL_FIELDS = ['settings', 'mcp', 'plugins']
-const PLUGIN_FIELDS = ['needs', 'agents', 'source', 'tag', 'commit', 'checksum', 'accepted']
+const PLUGIN_FIELDS = ['needs', 'agents', 'source', 'tag', 'install', 'commit', 'checksum', 'accepted']
 const MCP_FIELDS = ['command', 'args']
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
@@ -72,7 +72,7 @@ function loadPlugins(plugins, root) {
     if (!NAME.test(name)) fail(`plugin name "${name}" is not a plain name`)
     if (!isObject(plugin)) fail(`plugin "${name}" must be an object`)
     checkFields(plugin, PLUGIN_FIELDS, `plugin "${name}"`)
-    const { needs = [], agents = AGENT_IDS, accepted = {}, source, tag, commit, checksum } = plugin
+    const { needs = [], agents = AGENT_IDS, accepted = {}, source, tag, install, commit, checksum } = plugin
     if (!isStringList(needs)) fail(`plugin "${name}" needs must be a list of names`)
     if (!isStringList(agents)) fail(`plugin "${name}" agents must be a list of agents`)
     for (const agent of agents) {
@@ -88,8 +88,13 @@ function loadPlugins(plugins, root) {
     if (source === undefined && (tag !== undefined || commit !== undefined || checksum !== undefined)) {
       fail(`plugin "${name}" has a tag, commit or checksum but no source`)
     }
+    // Installed whole, a plugin keeps its commands, hooks and servers; left out, only its skills are kept.
+    if (install !== undefined && install !== 'plugin') {
+      fail(`plugin "${name}" install is ${JSON.stringify(install)}: the only value is "plugin"`)
+    }
+    if (install !== undefined && source === undefined) fail(`plugin "${name}" is installed whole but has no source`)
     result[name] = { needs, agents, accepted }
-    for (const [field, value] of Object.entries({ source, tag, commit, checksum })) {
+    for (const [field, value] of Object.entries({ source, tag, install, commit, checksum })) {
       if (value === undefined) continue
       if (typeof value !== 'string') fail(`plugin "${name}" ${field} must be a string`)
       result[name][field] = value
