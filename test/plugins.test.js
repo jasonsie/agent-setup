@@ -17,9 +17,10 @@ const HERDR = { hooks: [{ command: "bash '~/.codex/herdr-agent-state.sh' session
 const HAND = group('echo mine', { matcher: 'Bash' })
 const ALL = ['claude-code', 'codex', 'pi', 'antigravity']
 
-function wholePlugin(root, name, { command = 'tool', hooks = FLOW_HOOKS } = {}) {
+function wholePlugin(root, name, { command = 'tool', hooks = FLOW_HOOKS, needs = [] } = {}) {
+  const dependencies = needs.map((other) => ({ name: other, marketplace: `${other}-market` }))
   put(root, {
-    [`plugins/${name}/.claude-plugin/plugin.json`]: JSON.stringify({ name, version: '1.0.0' }),
+    [`plugins/${name}/.claude-plugin/plugin.json`]: JSON.stringify({ name, version: '1.0.0', dependencies }),
     [`plugins/${name}/.claude-plugin/marketplace.json`]: JSON.stringify({ name: `${name}-market`, plugins: [{ name, source: './' }] }),
     [`plugins/${name}/bin/${command}`]: '#!/bin/sh\necho tool\n',
     [`plugins/${name}/bin/notes.txt`]: 'not a program\n',
@@ -320,6 +321,20 @@ test('a marketplace that changed its name is left under the old name and registe
     `claude plugin marketplace add ${one.folder('flow')}`, 'claude plugin install flow@renamed',
   ])
   assert.equal(moved.state.plugins.flow.marketplace, 'renamed')
+})
+
+test('a plugin is registered after the plugins it depends on, and unregistered before them', () => {
+  const { root, wanted } = makeDefault({ tutor: {} })
+  wholePlugin(root, 'needy', { command: 'needy', hooks: null, needs: ['base'] })
+  wholePlugin(root, 'base', { command: 'base', hooks: null, needs: ['needy'] })
+  wholePlugin(root, 'last', { command: 'last', hooks: null, needs: ['gone'] })
+  for (const name of ['needy', 'base', 'last']) wanted.plugins[name] = { source: `github:x/${name}`, install: 'plugin' }
+  const agents = fakeAgents(['pi'])
+  const one = device()
+  const installs = (names) => names.map((name) => `pi install ${one.folder(name)}`)
+  // needy and base name each other: the ring keeps the default's order from where it is entered.
+  assert.deepEqual(one.run({ root, wanted }, { agents }).calls, installs(['base', 'needy', 'last']))
+  assert.deepEqual(one.run({ root, wanted: null }, { agents }).calls, ['last', 'needy', 'base'].map((name) => `pi remove ${one.folder(name)}`))
 })
 
 test('a device with no whole plugin keeps a state without the new keys', () => {

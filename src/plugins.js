@@ -66,14 +66,35 @@ function readWhole({ wanted, root, home }, part) {
       continue
     }
     try {
-      const { marketplace } = pluginManifest(source, name)
-      whole.push({ name, agents: plugin.agents ?? Object.keys(APPS), source, folder: join(home, INSTALLED_PLUGINS, name), marketplace, checksum: treeChecksum(source) })
+      const { marketplace, dependencies } = pluginManifest(source, name)
+      whole.push({
+        name, agents: plugin.agents ?? Object.keys(APPS), source, folder: join(home, INSTALLED_PLUGINS, name), marketplace,
+        checksum: treeChecksum(source), needs: dependencies.map((one) => one.name),
+      })
     } catch (error) {
       part.left.push({ path: source, why: `plugin ${name} cannot be registered: ${error.message}` })
       unread.add(name)
     }
   }
-  return { whole, unread }
+  return { whole: dependenciesFirst(whole), unread }
+}
+
+// An agent looks a plugin's dependencies up when it installs the plugin, so those are registered first. Plugins
+// that depend on each other in a ring keep the default's order.
+function dependenciesFirst(whole) {
+  const byName = new Map(whole.map((plugin) => [plugin.name, plugin]))
+  const ordered = []
+  const started = new Set()
+  const place = (plugin) => {
+    if (started.has(plugin.name)) return
+    started.add(plugin.name)
+    for (const name of plugin.needs) {
+      if (byName.has(name)) place(byName.get(name))
+    }
+    ordered.push(plugin)
+  }
+  whole.forEach(place)
+  return ordered
 }
 
 function planRegistrations({ whole, unread, state, env, home, filesOnly, copy }, part) {
@@ -126,7 +147,8 @@ function planRegistrations({ whole, unread, state, env, home, filesOnly, copy },
     }
   }
   const wantedNames = new Set(whole.map((plugin) => plugin.name))
-  for (const [name, before] of Object.entries(earlier)) {
+  // Last registered, first unregistered: a plugin goes before the ones it depends on.
+  for (const [name, before] of Object.entries(earlier).reverse()) {
     if (wantedNames.has(name)) continue
     if (unread.has(name) || filesOnly) {
       next[name] = structuredClone(before)
