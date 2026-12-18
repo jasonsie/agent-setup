@@ -191,9 +191,9 @@ export async function fetchPlugin({ source, commit, into, download = downloadCom
       rmSync(join(repo, '.git'), { recursive: true, force: true })
       copyKept(repo, kept, '', realpathSync(repo))
       // Links are files now and litter is gone: the skills must still be the ones checked above.
-      const written = [...skillFolders(kept).keys()].sort().join(', ')
-      const checked = [...skills.keys()].sort().join(', ')
-      if (written !== checked) throw new Error(`its skills are not the same once links are copied: ${written || 'none'}, not ${checked || 'none'}`)
+      const written = JSON.stringify([...skillFolders(kept).keys()].sort())
+      const checked = JSON.stringify([...skills.keys()].sort())
+      if (written !== checked) throw new Error(`its skills are not the same once links are copied: ${written}, not ${checked}`)
     } else {
       if (skills.size === 0) throw new Error(`${source} has no skill folders`)
       mkdirSync(kept)
@@ -210,24 +210,61 @@ export async function fetchPlugin({ source, commit, into, download = downloadCom
 
 const isWhole = plugin => plugin.install === 'plugin'
 const isPlainName = value => typeof value === 'string' && SKILL_NAME.test(value)
+const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// Marketplace files Codex and Cursor read before Claude's: each could name a git or npm source of its own.
+const OTHER_MARKETPLACES = ['.agents/plugins/marketplace.json', '.agents/plugins/api_marketplace.json', '.cursor-plugin/marketplace.json']
+// Each agent's own manifest of the plugin, which that agent reads before Claude's.
+const OTHER_MANIFESTS = ['.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.antigravity-plugin/plugin.json']
+const PACKAGE_DEPENDENCIES = ['dependencies', 'optionalDependencies', 'peerDependencies', 'bundleDependencies', 'bundledDependencies']
+const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare']
+
+// Pi installs the plugin's folder as a package: a package.json must neither fetch nor run anything, nor point Pi at
+// folders outside the plugin.
+function refuseInstallSteps(pkg) {
+  if (!isObject(pkg)) throw new Error('its package.json is not a JSON object')
+  for (const key of PACKAGE_DEPENDENCIES) {
+    if (key in pkg) throw new Error(`its package.json has ${key}, which an agent could fetch from elsewhere`)
+  }
+  for (const script of INSTALL_SCRIPTS) {
+    if (pkg.scripts?.[script] !== undefined) throw new Error(`its package.json runs a ${script} script`)
+  }
+  if (pkg.pi === undefined) return
+  if (!isObject(pkg.pi)) throw new Error('its package.json has a pi key that is not an object')
+  for (const path of Object.values(pkg.pi).flat()) {
+    if (typeof path !== 'string' || path.startsWith('/') || path.split('/').includes('..')) {
+      throw new Error(`its package.json's pi key names ${JSON.stringify(path)}, which is not a path inside the plugin`)
+    }
+  }
+}
 
 // The names a whole plugin is registered under: its own and its marketplace's, and the plugins it depends on. Each
 // agent's plugin system is handed the plugin's folder, so the marketplace must list the plugin at "./", and nothing
 // in either file may send an agent elsewhere for files: only what is in the folder was scanned. Throws what stops
 // that, as "its ...".
 export function pluginManifest(folder, name) {
+  const present = file => lstatOrNull(join(folder, file)) !== null
   const read = file => {
-    const path = join(folder, '.claude-plugin', file)
-    if (!isRealFile(path)) throw new Error(`it has no .claude-plugin/${file}`)
+    const path = join(folder, file)
+    if (!isRealFile(path)) throw new Error(`it has no ${file}`)
     try {
       return JSON.parse(readFileSync(path, 'utf8'))
     } catch {
-      throw new Error(`its .claude-plugin/${file} is not valid JSON`)
+      throw new Error(`its ${file} is not valid JSON`)
     }
   }
-  const plugin = read('plugin.json')
-  const market = read('marketplace.json')
+  const plugin = read('.claude-plugin/plugin.json')
+  const market = read('.claude-plugin/marketplace.json')
   if (plugin?.name !== name) throw new Error(`its plugin.json names it ${JSON.stringify(plugin?.name)}, not ${name}`)
+  for (const file of OTHER_MARKETPLACES) {
+    if (present(file)) throw new Error(`its ${file} could send an agent elsewhere for files: only .claude-plugin/marketplace.json may list it`)
+  }
+  for (const file of OTHER_MANIFESTS.filter(present)) {
+    const other = read(file)
+    if (other?.name !== name) throw new Error(`its ${file} names it ${JSON.stringify(other?.name)}, not ${name}`)
+    if ('dependencies' in other) throw new Error(`its ${file} gives the plugin dependencies: only .claude-plugin/plugin.json may`)
+  }
+  if (present('package.json')) refuseInstallSteps(read('package.json'))
   if (!isPlainName(market?.name)) throw new Error(`its marketplace name ${JSON.stringify(market?.name)} is not a plain name`)
   const entries = Array.isArray(market.plugins) ? market.plugins : []
   const listed = entries.find(entry => entry?.name === name)
@@ -236,10 +273,12 @@ export function pluginManifest(folder, name) {
   if (listed.source !== './') throw new Error(`its marketplace.json lists ${name} at ${JSON.stringify(listed.source)}, not "./"`)
   if ('dependencies' in listed) throw new Error('its marketplace.json gives the plugin dependencies: they belong in plugin.json')
   if (market.metadata?.pluginRoot !== undefined) throw new Error('its marketplace.json sets metadata.pluginRoot')
-  const dependencies = (plugin.dependencies === undefined ? [] : [plugin.dependencies].flat()).map(one => {
+  const dependencies = (plugin.dependencies === undefined ? [] : [plugin.dependencies].flat()).map(given => {
+    const at = typeof given === 'string' ? given.lastIndexOf('@') : -1
+    const one = at > 0 ? { name: given.slice(0, at), marketplace: given.slice(at + 1) } : given
     // A bare name is looked up in the plugin's own marketplace, which holds nothing else.
     if (!isPlainName(one?.name) || !isPlainName(one?.marketplace)) {
-      throw new Error(`its plugin.json has a dependency that does not name a plugin and its marketplace: ${JSON.stringify(one)}`)
+      throw new Error(`its plugin.json has a dependency that names no plugin and marketplace, as "<plugin>@<marketplace>" or {"name", "marketplace"} would: ${JSON.stringify(given)}`)
     }
     return { name: one.name, marketplace: one.marketplace }
   })
@@ -259,10 +298,29 @@ export function unmetDependencies(name, manifests, plugins) {
   const unmet = []
   for (const { name: other, marketplace } of manifests.get(name)?.dependencies ?? []) {
     const theirs = manifests.get(other)
-    if (!plugins[other] || !isWhole(plugins[other])) unmet.push(`it depends on ${other}, which this default does not install whole`)
-    else if (theirs && theirs.marketplace !== marketplace) unmet.push(`it depends on ${other} from ${marketplace}, but ${other} is in ${theirs.marketplace}`)
+    if (!plugins[other] || !isWhole(plugins[other])) {
+      unmet.push(`it depends on ${other}, which this default does not install whole`)
+      continue
+    }
+    if (theirs && theirs.marketplace !== marketplace) unmet.push(`it depends on ${other} from ${marketplace}, but ${other} is in ${theirs.marketplace}`)
+    // No agents listed means every agent.
+    const ours = plugins[name].agents
+    const their = plugins[other].agents
+    if (their && (!ours || ours.some(agent => !their.includes(agent)))) {
+      unmet.push(`it depends on ${other}, which is not installed in every agent it is`)
+    }
   }
   return unmet
+}
+
+// Each agent finds a marketplace by its name, so two whole plugins may not share one. Returns the plugin that
+// already holds `name`'s marketplace name, if one does.
+function marketplaceTakenBy(name, manifests) {
+  const mine = manifests.get(name)?.marketplace
+  for (const [other, theirs] of manifests) {
+    if (other !== name && theirs.marketplace === mine) return other
+  }
+  return undefined
 }
 
 // The commit a tag points to, from `git ls-remote` lines. An annotated tag lists its own object and the commit it
@@ -482,6 +540,8 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
       }
       const [unmet] = unmetDependencies(name, manifests, plugins)
       if (unmet) throw new Error(`plugin ${name} cannot be registered: ${unmet}`)
+      const holder = marketplaceTakenBy(name, manifests)
+      if (holder) throw new Error(`plugin ${name} cannot be registered: its marketplace name ${manifests.get(name).marketplace} is also plugin ${holder}'s`)
     }
     const taken = namesTakenBy(root, plugins, name)
     for (const skill of skillNamesOf(root, name, plugin)) {
@@ -582,8 +642,11 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
       else skillOwners.set(skill, name)
     }
   }
-  for (const name of manifests.keys()) {
+  const seen = new Map()
+  for (const [name, { marketplace }] of manifests) {
     for (const unmet of unmetDependencies(name, manifests, plugins)) problems.push({ plugin: name, why: `cannot be registered: ${unmet}` })
+    if (seen.has(marketplace)) problems.push({ plugin: name, why: `cannot be registered: its marketplace name ${marketplace} is also plugin ${seen.get(marketplace)}'s` })
+    else seen.set(marketplace, name)
   }
   return problems
 }

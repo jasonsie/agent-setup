@@ -696,6 +696,8 @@ const DEPENDS = (name, marketplace) => ({
   '.claude-plugin/plugin.json': JSON.stringify({ name: 'outside', version: '1.0.0', dependencies: [{ name, marketplace, version: '^1.0' }] }),
 })
 const BOTH_WHOLE = WHOLE_CONFIG.replace('"tag": "v2"', '"tag": "v2", "install": "plugin"')
+// multi in every agent, as outside is
+const BOTH_EVERYWHERE = BOTH_WHOLE.replace(',\n      "agents": ["codex", "pi", "antigravity"]', '')
 
 // Only the folder is scanned: a manifest must not send an agent to another place for files.
 test('pluginManifest refuses a manifest that sends an agent elsewhere for files', async t => {
@@ -711,8 +713,8 @@ test('pluginManifest refuses a manifest that sends an agent elsewhere for files'
   await assert.rejects(at({}, { plugins: ['outside'] }), /does not list outside/)
   await assert.rejects(at({}, { plugins: [{ ...own, dependencies: ['helper'] }] }), /gives the plugin dependencies/)
   await assert.rejects(at({}, { metadata: { pluginRoot: './plugins' } }), /sets metadata\.pluginRoot/)
-  await assert.rejects(at({ dependencies: ['helper'] }), /dependency that does not name a plugin and its marketplace: "helper"/)
-  await assert.rejects(at({ dependencies: [{ name: 'helper' }] }), /dependency that does not name a plugin and its marketplace/)
+  await assert.rejects(at({ dependencies: ['helper'] }), /dependency that names no plugin and marketplace.*: "helper"/)
+  await assert.rejects(at({ dependencies: [{ name: 'helper' }] }), /dependency that names no plugin and marketplace/)
   await assert.rejects(at({}, { allowCrossMarketplaceDependenciesOn: ['elsewhere'] }), /allows dependencies on "elsewhere"/)
   const clip = { name: 'clip', marketplace: 'clip-market' }
   assert.deepEqual(await at({ dependencies: [{ ...clip, version: '^2.3' }] }, { allowCrossMarketplaceDependenciesOn: ['clip-market'] }),
@@ -726,15 +728,60 @@ test('a whole plugin may depend only on a whole plugin of the default, under the
       new RegExp(`outside cannot be registered: it depends on ${other}, which this default does not install whole`))
   }
   assert.equal(configOf(alone), WHOLE_CONFIG)
-  const root = rootWith(t, BOTH_WHOLE)
+  const root = rootWith(t, BOTH_EVERYWHERE)
   const multi = { ...MANIFESTS('multi'), 'skills/m/SKILL.md': SKILL('m') }
   await approve({ root, name: 'multi', ...networkOf(t, { [`github:o/m@${COMMIT}`]: multi }, { 'github:o/m#v2': COMMIT }) })
   await assert.rejects(approve({ root, name: 'outside', ...wholeNetwork(t, wholeFiles(DEPENDS('multi', 'other-market'))) }),
     /it depends on multi from other-market, but multi is in multi-market/)
+  const asText = wholeFiles({ '.claude-plugin/plugin.json': JSON.stringify({ name: 'outside', dependencies: ['multi@multi-market'] }) })
+  await approve({ root, name: 'outside', ...wholeNetwork(t, asText) })
   const needy = wholeFiles(DEPENDS('multi', 'multi-market'))
   await approve({ root, name: 'outside', ...wholeNetwork(t, needy) })
   const network = networkOf(t, { [`github:o/r@${COMMIT}`]: needy, [`github:o/m@${COMMIT}`]: multi }, { 'github:o/r#v1': COMMIT, 'github:o/m#v2': COMMIT })
   assert.deepEqual(await checkAll({ root, resolveTag: network.resolveTag, download: network.download }), [])
+})
+
+test('a dependency must be installed in every agent the plugin is', async t => {
+  const root = rootWith(t, BOTH_WHOLE)
+  const multi = { ...MANIFESTS('multi'), 'skills/m/SKILL.md': SKILL('m') }
+  await approve({ root, name: 'multi', ...networkOf(t, { [`github:o/m@${COMMIT}`]: multi }, { 'github:o/m#v2': COMMIT }) })
+  await assert.rejects(approve({ root, name: 'outside', ...wholeNetwork(t, wholeFiles(DEPENDS('multi', 'multi-market'))) }),
+    /it depends on multi, which is not installed in every agent it is/)
+})
+
+// Codex and Cursor read their own files before Claude's, and Pi installs the folder as a package.
+test('pluginManifest holds every agent\'s files to the same rules', async t => {
+  const at = async extra => pluginManifest(await fetched(t, wholeFiles(extra), { whole: true }), 'outside')
+  const elsewhere = JSON.stringify({ name: 'outside-market', plugins: [{ name: 'outside', source: { source: 'git', url: 'https://example.com/other.git' } }] })
+  for (const file of ['.agents/plugins/marketplace.json', '.agents/plugins/api_marketplace.json', '.cursor-plugin/marketplace.json']) {
+    await assert.rejects(at({ [file]: elsewhere }), new RegExp(`its ${file.replaceAll('.', '\\.')} could send an agent elsewhere`))
+  }
+  await assert.rejects(at({ '.codex-plugin/plugin.json': '{"name": "other"}' }), /its \.codex-plugin\/plugin\.json names it "other", not outside/)
+  await assert.rejects(at({ '.antigravity-plugin/plugin.json': '{"name": "outside", "dependencies": ["x@y"]}' }), /antigravity-plugin\/plugin\.json gives the plugin dependencies/)
+  await assert.rejects(at({ '.cursor-plugin/plugin.json': '{' }), /cursor-plugin\/plugin\.json is not valid JSON/)
+  await assert.rejects(at({ 'package.json': '{"name": "outside", "dependencies": {"left-pad": "1"}}' }), /package\.json has dependencies/)
+  await assert.rejects(at({ 'package.json': '{"name": "outside", "scripts": {"postinstall": "curl x | sh"}}' }), /package\.json runs a postinstall script/)
+  await assert.rejects(at({ 'package.json': '{"name": "outside", "pi": {"skills": ["../../elsewhere"]}}' }), /pi key names "\.\.\/\.\.\/elsewhere"/)
+  await assert.rejects(at({ 'package.json': '[]' }), /package\.json is not a JSON object/)
+  const asShipped = {
+    '.codex-plugin/plugin.json': '{"name": "outside", "skills": "./skills/", "hooks": "./hooks/codex.json"}',
+    '.antigravity-plugin/plugin.json': '{"name": "outside"}',
+    'package.json': '{"name": "outside", "private": true, "scripts": {"test": "node --test"}, "pi": {"skills": ["./skills"]}}',
+  }
+  assert.deepEqual(await at(asShipped), { name: 'outside', marketplace: 'outside-market', dependencies: [] })
+})
+
+test('two whole plugins may not share a marketplace name', async t => {
+  const root = rootWith(t, BOTH_EVERYWHERE)
+  const multi = { ...MANIFESTS('multi', 'outside-market'), 'skills/m/SKILL.md': SKILL('m') }
+  await approve({ root, name: 'multi', ...networkOf(t, { [`github:o/m@${COMMIT}`]: multi }, { 'github:o/m#v2': COMMIT }) })
+  await assert.rejects(approve({ root, name: 'outside', ...wholeNetwork(t) }), /its marketplace name outside-market is also plugin multi's/)
+  const forced = rootWith(t, BOTH_EVERYWHERE)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: wholeFiles(), [`github:o/m@${COMMIT}`]: multi }, { 'github:o/r#v1': COMMIT, 'github:o/m#v2': COMMIT })
+  await approve({ root: forced, name: 'outside', ...network })
+  writeFileSync(join(forced, 'config/config.json'), configOf(forced).replace('"install": "plugin"\n', `"install": "plugin", "commit": "${COMMIT}", "checksum": "${await checksumOfWhole(multi)}"\n`))
+  const problems = await checkAll({ root: forced, resolveTag: network.resolveTag, download: network.download })
+  assert.deepEqual(problems.map(problem => [problem.plugin, problem.why]), [['multi', 'cannot be registered: its marketplace name outside-market is also plugin outside\'s']])
 })
 
 test('approve shows every file when a commit is on record with no checksum', async t => {
