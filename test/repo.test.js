@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -257,16 +257,39 @@ test('cloud setup script names no home folder, ends with exit 0 and parses', () 
   execFileSync('bash', ['-n', file])
 })
 
-test('cloud setup script clones by scanned commit and loads every plugin from the bundle', () => {
+test('cloud setup script clones only at scanned commits and loads every plugin from the bundle', () => {
   const text = readFileSync(join(repoRoot, 'cloud/environment.sh'), 'utf8')
   assert.match(text, /\?\.commit\?\?/)
   assert.doesNotMatch(text, /\.tag\b/)
   assert.doesNotMatch(text, /\/opt\/ai-plugins/)
-  for (const plugin of ['web-clipper', 'zkfy', 'agent-flow', 'web-teardown', 'daily-log']) assert.match(text, new RegExp(plugin))
+  assert.match(text, /-n "\$zkfy_commit" \] && \[ -n "\$web_clipper_commit"/)
+  const loop = text.split('\n').find((line) => line.startsWith('for plugin in '))
+  for (const plugin of ['web-clipper', 'zkfy', 'agent-flow', 'web-teardown', 'daily-log']) assert.match(loop, new RegExp(`\\b${plugin}\\b`))
 })
 
-test('the whole plugins that config fetches are git-ignored', () => {
+test('the cloud script skips zkfy\'s setup when a commit is not pinned, and ends with the report', () => {
+  const home = mkdtempSync(join(tmpdir(), 'cloud-'))
+  const bundle = join(home, '.local/share/agent-setup/current')
+  mkdirSync(join(bundle, 'config'), { recursive: true })
+  mkdirSync(join(bundle, 'plugins/zkfy/cloud'), { recursive: true })
+  writeFileSync(join(bundle, 'plugins/zkfy/cloud/setup.sh'), '#!/bin/sh\necho "$ZKFY_REF $WEB_CLIPPER_REF" > "$HOME/setup-ran"\n')
+  writeFileSync(join(bundle, 'config/config.json'), JSON.stringify({ plugins: { zkfy: { commit: 'aaa' } } }))
+  const fakeBin = join(home, 'bin')
+  mkdirSync(fakeBin)
+  writeFileSync(join(fakeBin, 'npx'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const script = readFileSync(join(repoRoot, 'cloud/environment.sh'), 'utf8').replaceAll('/opt/', `${home}/`)
+  const run = () => execFileSync('bash', ['-c', script], { env: { ...process.env, HOME: home, PATH: `${fakeBin}:${process.env.PATH}` } })
+  run()
+  assert.equal(existsSync(join(home, 'setup-ran')), false)
+  writeFileSync(join(bundle, 'config/config.json'), JSON.stringify({ plugins: { zkfy: { commit: 'aaa' }, 'web-clipper': { commit: 'bbb' } } }))
+  run()
+  assert.equal(readFileSync(join(home, 'setup-ran'), 'utf8').trim(), 'aaa bbb')
+  assert.match(readFileSync(join(home, 'agent-setup-report.txt'), 'utf8'), /^CLAUDE_CODE_PLUGIN_DIRS=.*\/plugins\/web-clipper:.*\/plugins\/zkfy:.*\/plugins\/daily-log$/m)
+})
+
+test('the five whole plugins are git-ignored, and so is every fetched plugin in config', () => {
   const ignored = readFileSync(join(repoRoot, '.gitignore'), 'utf8').split('\n')
+  for (const name of ['agent-flow', 'daily-log', 'web-clipper', 'web-teardown', 'zkfy']) assert.ok(ignored.includes(`/plugins/${name}/`), `${name} is not in .gitignore`)
   const config = JSON.parse(readFileSync(join(repoRoot, 'config/config.json'), 'utf8'))
   for (const [name, plugin] of Object.entries(config.plugins)) {
     if (plugin.source) assert.ok(ignored.includes(`/plugins/${name}/`), `${name} is not in .gitignore`)
