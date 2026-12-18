@@ -3,8 +3,8 @@ import {
   chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, relative, sep } from 'node:path'
+import { devNull, tmpdir } from 'node:os'
+import { dirname, join, relative, sep } from 'node:path'
 import { ConfigError, loadDefault } from './config.js'
 import { isLitter, treeChecksum } from './files.js'
 import { escapeControls, scan } from './scan.js'
@@ -150,7 +150,10 @@ function copyKept(from, to, shown, plugin) {
     mkdirSync(to)
     for (const name of readdirSync(from).sort()) {
       const child = join(from, name)
-      if (!isLitter(name, lstatSync(child))) copyKept(child, join(to, name), shown ? `${shown}/${name}` : name, plugin)
+      const childShown = shown ? `${shown}/${name}` : name
+      // The plugin's own .git is gone by now; one further in would bring hooks git runs.
+      if (plugin && name === '.git') throw new Error(`${childShown} is a git folder inside the plugin`)
+      if (!isLitter(name, lstatSync(child))) copyKept(child, join(to, name), childShown, plugin)
     }
   } else if (entry.isFile()) {
     copyFileSync(from, to)
@@ -159,6 +162,8 @@ function copyKept(from, to, shown, plugin) {
     throw new Error(`${shown} is not a plain file`)
   }
 }
+
+const MANIFEST_FILES = ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json']
 
 function licenceFiles(item) {
   return readdirSync(item).filter(name => LICENCE_FILE.test(name) && !isRealFolder(join(item, name))).sort()
@@ -176,11 +181,19 @@ export async function fetchPlugin({ source, commit, into, download = downloadCom
     const repo = join(work, 'repo')
     mkdirSync(repo)
     extractTarball(await download({ source, commit }), repo)
+    for (const file of whole ? MANIFEST_FILES : []) {
+      // A manifest that is a link is read as none here, and would be a real one once written.
+      if (lstatOrNull(join(repo, file))?.isSymbolicLink()) throw new Error(`${file} is a link`)
+    }
     const skills = skillFolders(repo)
     const kept = join(work, 'kept')
     if (whole) {
       rmSync(join(repo, '.git'), { recursive: true, force: true })
       copyKept(repo, kept, '', realpathSync(repo))
+      // Links are files now and litter is gone: the skills must still be the ones checked above.
+      const written = [...skillFolders(kept).keys()].sort().join(', ')
+      const checked = [...skills.keys()].sort().join(', ')
+      if (written !== checked) throw new Error(`its skills are not the same once links are copied: ${written || 'none'}, not ${checked || 'none'}`)
     } else {
       if (skills.size === 0) throw new Error(`${source} has no skill folders`)
       mkdirSync(kept)
@@ -195,8 +208,13 @@ export async function fetchPlugin({ source, commit, into, download = downloadCom
   }
 }
 
-// The names a whole plugin is registered under: its own and its marketplace's. Each agent's plugin system is handed
-// the plugin's folder, so the marketplace must list the plugin at "./". Throws what stops that, as "its ...".
+const isWhole = plugin => plugin.install === 'plugin'
+const isPlainName = value => typeof value === 'string' && SKILL_NAME.test(value)
+
+// The names a whole plugin is registered under: its own and its marketplace's, and the plugins it depends on. Each
+// agent's plugin system is handed the plugin's folder, so the marketplace must list the plugin at "./", and nothing
+// in either file may send an agent elsewhere for files: only what is in the folder was scanned. Throws what stops
+// that, as "its ...".
 export function pluginManifest(folder, name) {
   const read = file => {
     const path = join(folder, '.claude-plugin', file)
@@ -210,13 +228,41 @@ export function pluginManifest(folder, name) {
   const plugin = read('plugin.json')
   const market = read('marketplace.json')
   if (plugin?.name !== name) throw new Error(`its plugin.json names it ${JSON.stringify(plugin?.name)}, not ${name}`)
-  if (typeof market?.name !== 'string' || !SKILL_NAME.test(market.name)) {
-    throw new Error(`its marketplace name ${JSON.stringify(market?.name)} is not a plain name`)
-  }
-  const listed = (Array.isArray(market.plugins) ? market.plugins : []).find(entry => entry?.name === name)
+  if (!isPlainName(market?.name)) throw new Error(`its marketplace name ${JSON.stringify(market?.name)} is not a plain name`)
+  const entries = Array.isArray(market.plugins) ? market.plugins : []
+  const listed = entries.find(entry => entry?.name === name)
   if (!listed) throw new Error(`its marketplace.json does not list ${name}`)
+  if (entries.length !== 1) throw new Error(`its marketplace.json lists ${entries.length} plugins: only ${name} may be there`)
   if (listed.source !== './') throw new Error(`its marketplace.json lists ${name} at ${JSON.stringify(listed.source)}, not "./"`)
-  return { name, marketplace: market.name }
+  if ('dependencies' in listed) throw new Error('its marketplace.json gives the plugin dependencies: they belong in plugin.json')
+  if (market.metadata?.pluginRoot !== undefined) throw new Error('its marketplace.json sets metadata.pluginRoot')
+  const dependencies = (plugin.dependencies === undefined ? [] : [plugin.dependencies].flat()).map(one => {
+    // A bare name is looked up in the plugin's own marketplace, which holds nothing else.
+    if (!isPlainName(one?.name) || !isPlainName(one?.marketplace)) {
+      throw new Error(`its plugin.json has a dependency that does not name a plugin and its marketplace: ${JSON.stringify(one)}`)
+    }
+    return { name: one.name, marketplace: one.marketplace }
+  })
+  const allowed = market.allowCrossMarketplaceDependenciesOn
+  for (const other of allowed === undefined ? [] : [allowed].flat()) {
+    if (!dependencies.some(one => one.marketplace === other)) {
+      throw new Error(`its marketplace.json allows dependencies on ${JSON.stringify(other)}, which no dependency of the plugin names`)
+    }
+  }
+  return { name, marketplace: market.name, dependencies }
+}
+
+// A whole plugin may depend only on whole plugins of this default, under the marketplace name each is registered
+// with: an agent then takes the dependency from the folder this tool scanned. `manifests` holds what
+// pluginManifest gave for each whole plugin that is fetched. Returns what is wrong, as "it ...".
+export function unmetDependencies(name, manifests, plugins) {
+  const unmet = []
+  for (const { name: other, marketplace } of manifests.get(name)?.dependencies ?? []) {
+    const theirs = manifests.get(other)
+    if (!plugins[other] || !isWhole(plugins[other])) unmet.push(`it depends on ${other}, which this default does not install whole`)
+    else if (theirs && theirs.marketplace !== marketplace) unmet.push(`it depends on ${other} from ${marketplace}, but ${other} is in ${theirs.marketplace}`)
+  }
+  return unmet
 }
 
 // The commit a tag points to, from `git ls-remote` lines. An annotated tag lists its own object and the commit it
@@ -317,8 +363,6 @@ function skillNamesIn(folder) {
     .map(entry => entry.name)
 }
 
-const isWhole = plugin => plugin.install === 'plugin'
-
 // The skill names a plugin of the default holds: your own is named by its folder; an outside one, as far as it is
 // fetched into plugins/<name>/, by its skill folders, which a whole plugin keeps where it has them.
 function skillNamesOf(root, name, plugin) {
@@ -328,11 +372,31 @@ function skillNamesOf(root, name, plugin) {
   return skillNamesIn(folder)
 }
 
+// The manifest names of each whole plugin that is fetched into plugins/ and can be read.
+function fetchedManifests(root, plugins) {
+  const manifests = new Map()
+  for (const [name, plugin] of Object.entries(plugins)) {
+    if (!isWhole(plugin)) continue
+    try {
+      manifests.set(name, pluginManifest(join(root, 'plugins', name), name))
+    } catch {
+      // Not fetched, or refused: its own approve or check says so.
+    }
+  }
+  return manifests
+}
+
 function namesTakenBy(root, plugins, except) {
   const taken = new Map()
   for (const [name, plugin] of Object.entries(plugins)) {
     if (name === except) continue
-    for (const skill of skillNamesOf(root, name, plugin)) taken.set(skill, name)
+    let skills
+    try {
+      skills = skillNamesOf(root, name, plugin)
+    } catch (error) {
+      throw new Error(`the skills of plugin ${name} in plugins/${name} cannot be read: ${error.message}`)
+    }
+    for (const skill of skills) taken.set(skill, name)
   }
   return taken
 }
@@ -343,8 +407,16 @@ function changesBetween(oldFolder, newFolder) {
     if (oldFolder) copyKept(oldFolder, join(work, 'a'), '')
     else mkdirSync(join(work, 'a'))
     copyKept(newFolder, join(work, 'b'), '')
-    const diff = spawnSync('git', ['diff', '--no-index', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--', 'a', 'b'],
-      { cwd: work, encoding: 'utf8', maxBuffer: 1 << 28 })
+    // With a repository in reach (GIT_DIR in a git hook, or a temporary folder inside a checkout) git would obey the
+    // plugin's own .gitattributes, which can turn any file into "Binary files differ". A moved file is shown whole.
+    const ownEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+    const diff = spawnSync('git', [
+      '-c', `core.attributesFile=${devNull}`,
+      'diff', '--no-index', '--no-ext-diff', '--no-textconv', '--no-color', '--no-prefix', '--no-renames', '--', 'a', 'b',
+    ], {
+      cwd: work, encoding: 'utf8', maxBuffer: 1 << 28,
+      env: { ...ownEnv, GIT_CEILING_DIRECTORIES: dirname(work), GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' },
+    })
     if (diff.status !== 0 && diff.status !== 1) throw new Error(`git diff failed: ${diff.stderr}`)
     return diff.stdout
   } finally {
@@ -359,18 +431,21 @@ async function showChanges({ source, earlier, approved, commit, checksum, folder
   const work = mkdtempSync(join(tmpdir(), 'agent-setup-earlier-'))
   try {
     const old = join(work, 'old')
-    const covered = sum => !approved || sum === approved
+    const covered = sum => sum === approved
+    const unread = approved
+      ? 'The files kept now are not the ones approved before; showing every file instead.'
+      : 'No checksum is on record, so nothing says which files were read; showing every file instead.'
     let fetchedEarlier = false
     if (earlier && earlier !== commit) {
       try {
         await fetchPlugin({ source, commit: earlier, into: old, download, whole })
         fetchedEarlier = covered(treeChecksum(old))
-        if (!fetchedEarlier) print('The files kept now are not the ones approved before; showing every file instead.')
+        if (!fetchedEarlier) print(unread)
       } catch (error) {
         print(`The approved commit ${earlier} could not be fetched (${error.message}); showing every file instead.`)
       }
     } else if (earlier && !covered(checksum)) {
-      print('The commit is the one approved before, but the files kept are not; showing every file instead.')
+      print(approved ? 'The commit is the one approved before, but the files kept are not; showing every file instead.' : unread)
     }
     if (earlier === commit && covered(checksum)) print('The commit is the one approved before: no text changed.')
     else print(fetchedEarlier ? `Text changes since ${earlier}:\n${changesBetween(old, folder)}` : `All files:\n${changesBetween(null, folder)}`)
@@ -399,11 +474,14 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
     // The same commit can give other bytes (GitHub's archives apply export-subst), so what is scanned here is pinned.
     checksum = treeChecksum(folder)
     if (isWhole(plugin)) {
+      const manifests = fetchedManifests(root, plugins)
       try {
-        pluginManifest(folder, name)
+        manifests.set(name, pluginManifest(folder, name))
       } catch (error) {
         throw new Error(`plugin ${name} cannot be registered: ${error.message}`)
       }
+      const [unmet] = unmetDependencies(name, manifests, plugins)
+      if (unmet) throw new Error(`plugin ${name} cannot be registered: ${unmet}`)
     }
     const taken = namesTakenBy(root, plugins, name)
     for (const skill of skillNamesOf(root, name, plugin)) {
@@ -458,6 +536,7 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
   }
   const problems = []
   const skillOwners = new Map()
+  const manifests = new Map()
   for (const [name, plugin] of Object.entries(plugins)) {
     const fail = why => problems.push({ plugin: name, why })
     const folder = join(root, 'plugins', name)
@@ -479,7 +558,7 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
       else if (fetched !== plugin.checksum) fail(`its files at ${plugin.commit} have checksum ${fetched}, not the approved ${plugin.checksum}`)
       if (isWhole(plugin)) {
         try {
-          pluginManifest(folder, name)
+          manifests.set(name, pluginManifest(folder, name))
         } catch (error) {
           fail(`cannot be registered: ${error.message}`)
         }
@@ -492,10 +571,19 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
     for (const id of Object.keys(plugin.accepted)) {
       if (!found.has(id)) fail(`accepted finding no longer exists: ${id}`)
     }
-    for (const skill of skillNamesOf(root, name, plugin)) {
+    let skills = []
+    try {
+      skills = skillNamesOf(root, name, plugin)
+    } catch (error) {
+      fail(`its skills cannot be read: ${error.message}`)
+    }
+    for (const skill of skills) {
       if (skillOwners.has(skill)) fail(`skill name "${skill}" is also in plugin "${skillOwners.get(skill)}"`)
       else skillOwners.set(skill, name)
     }
+  }
+  for (const name of manifests.keys()) {
+    for (const unmet of unmetDependencies(name, manifests, plugins)) problems.push({ plugin: name, why: `cannot be registered: ${unmet}` })
   }
   return problems
 }

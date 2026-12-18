@@ -304,10 +304,11 @@ test('approve changes only that plugin entry in config.json', async t => {
 })
 
 test('approve at a new commit keeps reasons still needed, drops the gone, and shows the changes and compare link', async t => {
-  const config = CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${COMMIT}", "accepted": {"skips-safety a/SKILL.md ${'0'.repeat(32)}": "gone"}}`)
+  const old = { 'skills/a/SKILL.md': `${SKILL('a')}old line\n` }
+  const config = CONFIG.replace('"tag": "v1"}', `"tag": "v1", "commit": "${COMMIT}", "checksum": "${await checksumOf(old)}", "accepted": {"skips-safety a/SKILL.md ${'0'.repeat(32)}": "gone"}}`)
   const root = rootWith(t, config)
   const network = networkOf(t, {
-    [`github:o/r@${COMMIT}`]: { 'skills/a/SKILL.md': `${SKILL('a')}old line\n` },
+    [`github:o/r@${COMMIT}`]: old,
     [`github:o/r@${COMMIT_2}`]: risky(),
   }, { 'github:o/r#v1': COMMIT_2 })
   await approve({ root, name: 'outside', ...network })
@@ -577,7 +578,7 @@ test('fetchPlugin whole takes a plugin with no skill', async t => {
 
 test('pluginManifest gives the plugin and marketplace names, and says what stops a plugin being registered', async t => {
   const at = async (files, name = 'outside') => pluginManifest(await fetched(t, files, { whole: true }), name)
-  assert.deepEqual(await at(wholeFiles()), { name: 'outside', marketplace: 'outside-market' })
+  assert.deepEqual(await at(wholeFiles()), { name: 'outside', marketplace: 'outside-market', dependencies: [] })
   const skill = { 'skills/a/SKILL.md': SKILL('a') }
   await assert.rejects(at({ ...skill, '.claude-plugin/plugin.json': '{"name": "outside"}' }), /no \.claude-plugin\/marketplace\.json/)
   await assert.rejects(at({ ...skill, '.claude-plugin/marketplace.json': '{}' }), /no \.claude-plugin\/plugin\.json/)
@@ -683,6 +684,132 @@ test('checkAll fails a whole plugin that cannot be registered, and one whose ski
   writeFileSync(join(root, 'config/config.json'), config.replace(/"checksum": "sha256-tree:[0-9a-f]{64}"/, `"checksum": "${await checksumOfWhole(shared)}"`))
   const second = await checkAll({ root, resolveTag: network.resolveTag, download: served(shared) })
   assert.ok(second.some(problem => /"tutor"/.test(problem.why)), JSON.stringify(second))
+  const needy = wholeFiles(DEPENDS('helper', 'helper-market'))
+  writeFileSync(join(root, 'config/config.json'), config.replace(/"checksum": "sha256-tree:[0-9a-f]{64}"/, `"checksum": "${await checksumOfWhole(needy)}"`))
+  const third = await checkAll({ root, resolveTag: network.resolveTag, download: served(needy) })
+  assert.deepEqual(third.map(problem => [problem.plugin, /cannot be registered: it depends on helper,/.test(problem.why)]), [['outside', true]])
+})
+
+// ---- what the review of whole plugins found
+
+const DEPENDS = (name, marketplace) => ({
+  '.claude-plugin/plugin.json': JSON.stringify({ name: 'outside', version: '1.0.0', dependencies: [{ name, marketplace, version: '^1.0' }] }),
+})
+const BOTH_WHOLE = WHOLE_CONFIG.replace('"tag": "v2"', '"tag": "v2", "install": "plugin"')
+
+// Only the folder is scanned: a manifest must not send an agent to another place for files.
+test('pluginManifest refuses a manifest that sends an agent elsewhere for files', async t => {
+  const own = { name: 'outside', source: './' }
+  const at = async (plugin, market) => pluginManifest(await fetched(t, {
+    'skills/a/SKILL.md': SKILL('a'),
+    '.claude-plugin/plugin.json': JSON.stringify({ name: 'outside', ...plugin }),
+    '.claude-plugin/marketplace.json': JSON.stringify({ name: 'm', plugins: [own], ...market }),
+  }, { whole: true }), 'outside')
+  const helper = { name: 'helper', source: { source: 'github', repo: 'someone/helper' } }
+  await assert.rejects(at({}, { plugins: [own, helper] }), /lists 2 plugins: only outside may be there/)
+  await assert.rejects(at({}, { plugins: [own, { ...own, source: './other' }] }), /lists 2 plugins/)
+  await assert.rejects(at({}, { plugins: ['outside'] }), /does not list outside/)
+  await assert.rejects(at({}, { plugins: [{ ...own, dependencies: ['helper'] }] }), /gives the plugin dependencies/)
+  await assert.rejects(at({}, { metadata: { pluginRoot: './plugins' } }), /sets metadata\.pluginRoot/)
+  await assert.rejects(at({ dependencies: ['helper'] }), /dependency that does not name a plugin and its marketplace: "helper"/)
+  await assert.rejects(at({ dependencies: [{ name: 'helper' }] }), /dependency that does not name a plugin and its marketplace/)
+  await assert.rejects(at({}, { allowCrossMarketplaceDependenciesOn: ['elsewhere'] }), /allows dependencies on "elsewhere"/)
+  const clip = { name: 'clip', marketplace: 'clip-market' }
+  assert.deepEqual(await at({ dependencies: [{ ...clip, version: '^2.3' }] }, { allowCrossMarketplaceDependenciesOn: ['clip-market'] }),
+    { name: 'outside', marketplace: 'm', dependencies: [clip] })
+})
+
+test('a whole plugin may depend only on a whole plugin of the default, under the marketplace it is registered with', async t => {
+  const alone = rootWith(t, WHOLE_CONFIG)
+  for (const other of ['helper', 'multi']) {
+    await assert.rejects(approve({ root: alone, name: 'outside', ...wholeNetwork(t, wholeFiles(DEPENDS(other, 'm'))) }),
+      new RegExp(`outside cannot be registered: it depends on ${other}, which this default does not install whole`))
+  }
+  assert.equal(configOf(alone), WHOLE_CONFIG)
+  const root = rootWith(t, BOTH_WHOLE)
+  const multi = { ...MANIFESTS('multi'), 'skills/m/SKILL.md': SKILL('m') }
+  await approve({ root, name: 'multi', ...networkOf(t, { [`github:o/m@${COMMIT}`]: multi }, { 'github:o/m#v2': COMMIT }) })
+  await assert.rejects(approve({ root, name: 'outside', ...wholeNetwork(t, wholeFiles(DEPENDS('multi', 'other-market'))) }),
+    /it depends on multi from other-market, but multi is in multi-market/)
+  const needy = wholeFiles(DEPENDS('multi', 'multi-market'))
+  await approve({ root, name: 'outside', ...wholeNetwork(t, needy) })
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: needy, [`github:o/m@${COMMIT}`]: multi }, { 'github:o/r#v1': COMMIT, 'github:o/m#v2': COMMIT })
+  assert.deepEqual(await checkAll({ root, resolveTag: network.resolveTag, download: network.download }), [])
+})
+
+test('approve shows every file when a commit is on record with no checksum', async t => {
+  const config = WHOLE_CONFIG.replace('"install": "plugin"}', `"install": "plugin", "commit": "${COMMIT}"}`)
+  const same = wholeNetwork(t)
+  await approve({ root: rootWith(t, config), name: 'outside', ...same })
+  const moved = networkOf(t, {
+    [`github:o/r@${COMMIT}`]: wholeFiles(), [`github:o/r@${COMMIT_2}`]: wholeFiles({ 'README.md': 'read me again\n' }),
+  }, { 'github:o/r#v1': COMMIT_2 })
+  await approve({ root: rootWith(t, config), name: 'outside', ...moved })
+  for (const shown of [same.printed.join('\n'), moved.printed.join('\n')]) {
+    assert.match(shown, /No checksum is on record/)
+    assert.match(shown, /All files:/)
+    assert.match(shown, /\+echo hi/)
+    assert.doesNotMatch(shown, /no text changed|Text changes since/)
+  }
+})
+
+test('fetchPlugin whole checks the skills of what it writes, and takes no manifest that is a link', async t => {
+  const whole = files => fetched(t, wholeFiles(files), { whole: true })
+  await assert.rejects(whole({ 'skills/c/SKILL.md': { link: '../a/SKILL.md' } }), /skills\/c\/SKILL\.md is a link/)
+  const linked = {
+    'meta/plugin.json': JSON.stringify({ name: 'outside', skills: ['./more'] }),
+    '.claude-plugin/plugin.json': { link: '../meta/plugin.json' },
+    'more/b/SKILL.md': { link: '../../README.md' },
+  }
+  await assert.rejects(whole(linked), /\.claude-plugin\/plugin\.json is a link/)
+  await assert.rejects(whole({ '.claude-plugin/marketplace.json': { link: '../README.md' } }), /\.claude-plugin\/marketplace\.json is a link/)
+  const litter = { '.claude-plugin/plugin.json': JSON.stringify({ name: 'outside', skills: ['./__pycache__'] }), '__pycache__/x/SKILL.md': SKILL('x') }
+  await assert.rejects(whole(litter), /skills path \.\/__pycache__ is not a folder in the plugin/)
+  await assert.rejects(whole({ 'vendor/x/.git/hooks/post-checkout': { text: '#!/bin/sh\n', mode: 0o755 } }), /vendor\/x\/\.git is a git folder inside the plugin/)
+})
+
+test('approve names the other plugin whose fetched folder cannot be read', async t => {
+  const root = rootWith(t, BOTH_WHOLE)
+  mkdirSync(join(root, 'plugins/multi/.claude-plugin'), { recursive: true })
+  writeFileSync(join(root, 'plugins/multi/.claude-plugin/plugin.json'), JSON.stringify({ name: 'multi', skills: ['./gone'] }))
+  await assert.rejects(approve({ root, name: 'outside', ...wholeNetwork(t) }), /the skills of plugin multi in plugins\/multi cannot be read: its skills path \.\/gone/)
+})
+
+// git obeys a .gitattributes of the files it compares once it finds a repository: `* -diff` would hide every line.
+test('approve shows a plugin\'s text whatever git repository is in reach', async t => {
+  const files = wholeFiles({ '.gitattributes': '* -diff\n' })
+  const repo = tempFolder(t)
+  execFileSync('git', ['init', '-q', repo])
+  const shownWith = async env => {
+    const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+    Object.assign(process.env, env)
+    try {
+      const network = wholeNetwork(t, files)
+      await approve({ root: rootWith(t, WHOLE_CONFIG), name: 'outside', ...network })
+      return network.printed.join('\n')
+    } finally {
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
+  }
+  assert.match(await shownWith({ GIT_DIR: join(repo, '.git') }), /\+echo hi/)
+  assert.match(await shownWith({ TMPDIR: repo }), /\+echo hi/)
+})
+
+test('approve shows a moved file whole, not as a rename', async t => {
+  const text = 'echo one\necho two\necho three\n'
+  const before = wholeFiles({ 'docs/example.txt': text })
+  const root = rootWith(t, WHOLE_CONFIG)
+  await approve({ root, name: 'outside', ...wholeNetwork(t, before) })
+  const network = networkOf(t, {
+    [`github:o/r@${COMMIT}`]: before, [`github:o/r@${COMMIT_2}`]: wholeFiles({ 'hooks/stop.sh': { text, mode: 0o755 } }),
+  }, { 'github:o/r#v1': COMMIT_2 })
+  await approve({ root, name: 'outside', ...network })
+  const shown = network.printed.join('\n')
+  assert.doesNotMatch(shown, /rename from/)
+  assert.match(shown, /\+echo one\n\+echo two\n\+echo three/)
 })
 
 test('build puts a whole plugin in the bundle whole', async t => {
