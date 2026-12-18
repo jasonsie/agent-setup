@@ -7,6 +7,7 @@ import { basename, join, resolve } from 'node:path'
 import { downloadCommit, fetchPlugin } from './approve.js'
 import { loadDefault } from './config.js'
 import { isLitter, treeChecksum } from './files.js'
+import { renderWhichSkill, skillCards } from './whichSkill.js'
 
 const TOOL_PARTS = ['bin', 'src', 'vendor', 'config', 'dotfiles', 'LICENSE']
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/
@@ -30,7 +31,9 @@ export async function build({ root, version, out, download = downloadCommit }) {
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
     writeFileSync(join(folder, 'package.json'), JSON.stringify({ ...manifest, version }, null, 2) + '\n')
     const checksums = {}
-    for (const [name, plugin] of Object.entries(plugins)) {
+    // Its table lists every other plugin's skills, so it is written once they are staged, before its checksum.
+    const TABLE = 'which-skill'
+    for (const [name, plugin] of Object.entries(plugins).sort(([a], [b]) => (a === TABLE) - (b === TABLE))) {
       const into = join(folder, 'plugins', name)
       if (plugin.source) {
         if (!plugin.commit) throw new Error(`plugin ${name} has no commit: run plugin approve`)
@@ -39,6 +42,10 @@ export async function build({ root, version, out, download = downloadCommit }) {
       } else {
         const kept = (path) => !isLitter(basename(path), lstatSync(path))
         cpSync(join(root, 'plugins', name), into, { recursive: true, verbatimSymlinks: true, filter: kept })
+      }
+      if (name === TABLE) {
+        const frame = join(into, 'SKILL.md')
+        writeFileSync(frame, renderWhichSkill(readFileSync(frame, 'utf8'), skillCards(join(folder, 'plugins'), plugins)))
       }
       checksums[name] = treeChecksum(into)
       // Only the bytes CI scanned go in the bundle.
