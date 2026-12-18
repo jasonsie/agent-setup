@@ -167,6 +167,11 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `cathrynlavery-diagram-design` | 1 | none | editorial diagrams and charts from a description |
 | `tt-a1i-archify` | 2 | none | architecture diagrams traced from a repo's code |
 | `mount-plan` | 1 | none | Taiwan hiking trail sheets (offline HTML + phone-sized PDF) |
+| `agent-flow` | 12 | none | working rules for agents, enforced by hooks: a worktree per task, small explained commits, shipping and landing a PR; command `agent-flow`. Whole |
+| `web-teardown` | 1 | none | how a running website is built, from what a browser records; command `web-teardown`. Whole |
+| `zkfy` | 13 | none | Zettelkasten notes for an Obsidian vault; commands `vault-knowledge`, `zkfy-hook`; needs `web-clipper`. Whole |
+| `daily-log` | 1 | none | a daily work journal and the 04:00 pass that logs yesterday's work; command `daily-log`. Whole |
+| `web-clipper` | 1 | none | clip a web page into an Obsidian vault with its images; command `web-clipper`. Whole |
 
 The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. A skill from `addyosmani-pattern-dev` gets its framework as its prefix, unless its name starts with it already.
 
@@ -175,14 +180,6 @@ Skills are links to one copy on the device. Rules, settings and app files are re
 Skills-only plugins carry skills only. Whole plugins carry everything: commands, agents, hooks and MCP servers (see [Whole plugins](#whole-plugins)).
 
 `affaan-m-onboard` runs `python3 facts.py` when an agent uses it, so it needs `python3`.
-
-## Install by hand
-
-zkfy, web-clipper and daily-log are not in the default yet. Install each with its own steps:
-
-- [zkfy](https://github.com/jasonsie/zkfy#installation): Zettelkasten notes for an Obsidian vault
-- [web-clipper](https://github.com/jasonsie/web-clipper#install): clip a web page into a vault
-- [daily-log](https://github.com/jasonsie/daily-log-plugin#install): record the day's work in a journal
 
 ## Work on this repo
 
