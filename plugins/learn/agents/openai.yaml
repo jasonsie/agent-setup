@@ -1,0 +1,5 @@
+interface:
+  display_name: "Learn"
+  short_description: "Save a lesson from this session as a rule or a skill."
+policy:
+  allow_implicit_invocation: false
