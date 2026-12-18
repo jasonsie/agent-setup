@@ -317,13 +317,22 @@ function skillNamesIn(folder) {
     .map(entry => entry.name)
 }
 
-// The skill names each plugin of the default holds: your own is named by its folder; an outside one, as far as
-// it is fetched into plugins/<name>/.
+const isWhole = plugin => plugin.install === 'plugin'
+
+// The skill names a plugin of the default holds: your own is named by its folder; an outside one, as far as it is
+// fetched into plugins/<name>/, by its skill folders, which a whole plugin keeps where it has them.
+function skillNamesOf(root, name, plugin) {
+  if (!plugin.source) return [name]
+  const folder = join(root, 'plugins', name)
+  if (isWhole(plugin)) return isRealFolder(folder) ? [...skillFolders(folder).keys()] : []
+  return skillNamesIn(folder)
+}
+
 function namesTakenBy(root, plugins, except) {
   const taken = new Map()
   for (const [name, plugin] of Object.entries(plugins)) {
     if (name === except) continue
-    for (const skill of plugin.source ? skillNamesIn(join(root, 'plugins', name)) : [name]) taken.set(skill, name)
+    for (const skill of skillNamesOf(root, name, plugin)) taken.set(skill, name)
   }
   return taken
 }
@@ -343,21 +352,27 @@ function changesBetween(oldFolder, newFolder) {
   }
 }
 
-async function showChanges({ source, earlier, commit, folder, download, print }) {
+// `approved` is the checksum on record. Files kept now that it does not cover were never read: when a plugin
+// approved by its skills is installed whole, every file is shown, not only what changed.
+async function showChanges({ source, earlier, approved, commit, checksum, folder, download, whole, print }) {
   const { owner, repo } = parseSource(source)
   const work = mkdtempSync(join(tmpdir(), 'agent-setup-earlier-'))
   try {
     const old = join(work, 'old')
+    const covered = sum => !approved || sum === approved
     let fetchedEarlier = false
     if (earlier && earlier !== commit) {
       try {
-        await fetchPlugin({ source, commit: earlier, into: old, download })
-        fetchedEarlier = true
+        await fetchPlugin({ source, commit: earlier, into: old, download, whole })
+        fetchedEarlier = covered(treeChecksum(old))
+        if (!fetchedEarlier) print('The files kept now are not the ones approved before; showing every file instead.')
       } catch (error) {
         print(`The approved commit ${earlier} could not be fetched (${error.message}); showing every file instead.`)
       }
+    } else if (earlier && !covered(checksum)) {
+      print('The commit is the one approved before, but the files kept are not; showing every file instead.')
     }
-    if (earlier === commit) print('The commit is the one approved before: no text changed.')
+    if (earlier === commit && covered(checksum)) print('The commit is the one approved before: no text changed.')
     else print(fetchedEarlier ? `Text changes since ${earlier}:\n${changesBetween(old, folder)}` : `All files:\n${changesBetween(null, folder)}`)
     print(earlier && earlier !== commit
       ? `https://github.com/${owner}/${repo}/compare/${earlier}...${commit}`
@@ -380,11 +395,18 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
   let checksum
   if (plugin.source) {
     commit = await resolve({ source: plugin.source, tag: plugin.tag })
-    await fetchPlugin({ source: plugin.source, commit, into: folder, download })
+    await fetchPlugin({ source: plugin.source, commit, into: folder, download, whole: isWhole(plugin) })
     // The same commit can give other bytes (GitHub's archives apply export-subst), so what is scanned here is pinned.
     checksum = treeChecksum(folder)
+    if (isWhole(plugin)) {
+      try {
+        pluginManifest(folder, name)
+      } catch (error) {
+        throw new Error(`plugin ${name} cannot be registered: ${error.message}`)
+      }
+    }
     const taken = namesTakenBy(root, plugins, name)
-    for (const skill of skillNamesIn(folder)) {
+    for (const skill of skillNamesOf(root, name, plugin)) {
       if (taken.has(skill)) throw new Error(`skill name "${skill}" is already taken by plugin "${taken.get(skill)}"`)
     }
   }
@@ -393,7 +415,12 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
   print(findings.length === 0
     ? `${name}: no findings`
     : `${name}: ${findings.length} finding(s)\n${findings.map(finding => findingLine(finding, accepted[finding.id])).join('\n')}`)
-  if (plugin.source) await showChanges({ source: plugin.source, earlier: plugin.commit, commit, folder, download, print })
+  if (plugin.source) {
+    await showChanges({
+      source: plugin.source, earlier: plugin.commit, approved: plugin.checksum, commit, checksum, folder, download,
+      whole: isWhole(plugin), print,
+    })
+  }
   const path = join(root, 'config/config.json')
   const before = readFileSync(path, 'utf8')
   const after = rewriteEntry(before, name, entry => {
@@ -442,7 +469,7 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
       try {
         const current = await resolve({ source: plugin.source, tag: plugin.tag })
         if (current !== plugin.commit) fail(`tag ${plugin.tag} now points to ${current}, not the approved ${plugin.commit}`)
-        await fetchPlugin({ source: plugin.source, commit: plugin.commit, into: folder, download })
+        await fetchPlugin({ source: plugin.source, commit: plugin.commit, into: folder, download, whole: isWhole(plugin) })
       } catch (error) {
         fail(`cannot be checked: ${error.message}`)
         continue
@@ -450,6 +477,13 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
       const fetched = treeChecksum(folder)
       if (!plugin.checksum) fail('has no checksum: run plugin approve')
       else if (fetched !== plugin.checksum) fail(`its files at ${plugin.commit} have checksum ${fetched}, not the approved ${plugin.checksum}`)
+      if (isWhole(plugin)) {
+        try {
+          pluginManifest(folder, name)
+        } catch (error) {
+          fail(`cannot be registered: ${error.message}`)
+        }
+      }
     }
     const found = new Map(scan(folder).map(finding => [finding.id, finding]))
     for (const [id, finding] of found) {
@@ -458,7 +492,7 @@ export async function checkAll({ root, resolveTag: resolve = resolveTag, downloa
     for (const id of Object.keys(plugin.accepted)) {
       if (!found.has(id)) fail(`accepted finding no longer exists: ${id}`)
     }
-    for (const skill of plugin.source ? skillNamesIn(folder) : [name]) {
+    for (const skill of skillNamesOf(root, name, plugin)) {
       if (skillOwners.has(skill)) fail(`skill name "${skill}" is also in plugin "${skillOwners.get(skill)}"`)
       else skillOwners.set(skill, name)
     }

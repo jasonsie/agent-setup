@@ -35,7 +35,7 @@ export async function build({ root, version, out, download = downloadCommit }) {
       if (plugin.source) {
         if (!plugin.commit) throw new Error(`plugin ${name} has no commit: run plugin approve`)
         if (!plugin.checksum) throw new Error(`plugin ${name} has no checksum: run plugin approve`)
-        await fetchPlugin({ source: plugin.source, commit: plugin.commit, into, download })
+        await fetchPlugin({ source: plugin.source, commit: plugin.commit, into, download, whole: plugin.install === 'plugin' })
       } else {
         const kept = (path) => !isLitter(basename(path), lstatSync(path))
         cpSync(join(root, 'plugins', name), into, { recursive: true, verbatimSymlinks: true, filter: kept })
