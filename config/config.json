@@ -77,6 +77,9 @@
         "hidden-text facts.py 8805cc1a422ed5ea3068ba4b7323acce": "strips a byte-order mark from a file's first line"
       }
     },
+    "learn": {},
+    "herdr": {},
+    "portable-plugin": {},
     "mattpocock-skills": {
       "source": "github:sieener/mattpocock-skills",
       "tag": "mattpocock-skills--v1.3.2-sieener.5",

@@ -113,6 +113,9 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `tutor` | 1 | none | replies that teach the answer; needs `house-style` |
 | `which-skill` | 1 | none | a table of every skill in the bundle, written when the bundle is built; a git checkout holds only its frame |
 | `affaan-m-onboard` | 1 | none | getting to know an unfamiliar repo; needs `python3` |
+| `learn` | 1 | none | keeps a session's lesson as a rule or a skill, through a PR you approve |
+| `herdr` | 1 | none | drives Herdr panes and agents from inside a Herdr pane |
+| `portable-plugin` | 1 | none | rules, check and release for a plugin that runs in all four agents |
 | `mattpocock-skills` | 29 | `matt-` | Matt Pocock's engineering skills: grilling a plan, test-first work, PRs |
 | `addyosmani-agent-skills` | 26 | `addy-` | Addy Osmani's production-grade workflows for each phase of building software |
 | `obra-superpowers` | 15 | `obra-` | Jesse Vincent's method: brainstorm, plan, run subagents, debug, review. For Codex, Pi and Antigravity; Claude Code keeps its own synced copy |
