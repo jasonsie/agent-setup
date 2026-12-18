@@ -122,7 +122,7 @@ On a device, agent-setup registers the plugin with each agent's own plugin comma
 
 Codex and Antigravity keep a copy, so an update registers the plugin there again when its files changed. Claude Code and Pi read the bundle's folder in place.
 
-- Each executable in the plugin's `bin/` is linked into `~/.local/bin`. A name already taken there by a file agent-setup did not make, or is this tool's or an agent's own command name, is left alone and named in the output. A command is never linked over such a name.
+- Each executable in the plugin's `bin/` is linked into `~/.local/bin`. A command is left out, and named in the output, when its name is this tool's or an agent's command, when another plugin's command has the name, or when something agent-setup did not make is already there.
 - A plugin's `hooks/codex.json` is merged into `~/.codex/hooks.json`. Entries that are not agent-setup's keep their place and text.
 - A plugin may depend only on another whole plugin of the default. agent-setup registers dependencies first.
 - An agent that is not installed is skipped and named. The next run registers the plugin there. A command that fails makes the run exit 1, and the next run tries it again.
