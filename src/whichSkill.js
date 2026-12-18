@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { APPS } from './apps.js'
 import { skillFolders } from './approve.js'
 
+// loadDefault fills `agents` with every agent when a plugin names none: only a shorter list is worth a note.
+const ALL_AGENTS = Object.keys(APPS).length
 const MARKER = '`<generated table>`'
 
 // The text of top-level `key` in frontmatter lines: one line, a value wrapped over indented lines, or a `|` or `>`
@@ -11,7 +13,9 @@ function scalar(head, key) {
   for (const [index, line] of head.entries()) {
     const colon = line.indexOf(':')
     if (colon === -1 || /^\s/.test(line) || line.slice(0, colon).trim() !== key) continue
-    let value = line.slice(colon + 1).split(' #')[0].trim()
+    const raw = line.slice(colon + 1).trim()
+    // A quote ends where its string does, so a ` #` inside it is text, not a comment.
+    let value = (raw.match(/^"(?:[^"\\]|\\.)*"|^'(?:[^']|'')*'/) ?? [raw.split(' #')[0].trim()])[0]
     const rest = []
     for (const more of head.slice(index + 1)) {
       if (more.trim() && !/^\s/.test(more)) break
@@ -58,7 +62,7 @@ export function skillCards(pluginsFolder, plugins) {
     for (const [skill, folder] of skillsOf(pluginsFolder, plugin, entry)) {
       cards.push({
         skill, plugin, ...frontmatter(join(folder, 'SKILL.md')),
-        agents: entry.agents ?? null, whole: entry.install === 'plugin',
+        agents: entry.agents?.length < ALL_AGENTS ? entry.agents : null, whole: entry.install === 'plugin',
       })
     }
   }

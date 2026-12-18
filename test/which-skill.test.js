@@ -29,11 +29,12 @@ test('a description folds to one line whatever its form', () => {
     'e/SKILL.md': skill('e', 'description: "quoted \\"x\\" | pipe"\n'),
     'f/SKILL.md': skill('f', "description: 'it''s quoted'\n"),
     'g/SKILL.md': skill('g'),
-  }, Object.fromEntries('abcdefg'.split('').map(n => [n, {}])))
+    'h/SKILL.md': skill('h', 'description: "uses a #hash here"  # comment\n'),
+  }, Object.fromEntries('abcdefgh'.split('').map(n => [n, {}])))
   const said = Object.fromEntries(cards.map(card => [card.skill, card.description]))
   assert.deepEqual(said, {
     a: 'one line', b: 'wraps over two lines', c: 'literal block', d: 'folded block',
-    e: 'quoted "x" | pipe', f: "it's quoted", g: '',
+    e: 'quoted "x" | pipe', f: "it's quoted", g: '', h: 'uses a #hash here',
   })
 })
 
@@ -95,16 +96,27 @@ function tarballOf(files, commit) {
 
 test('a built bundle has one row per skill, which-skill once, and no altered plugin', async () => {
   const commit = 'b'.repeat(40)
-  const outside = { 'skills/o1/SKILL.md': skill('o1', 'description: outside one\n') }
-  const download = async () => tarballOf(outside, commit)
-  const probe = tempFolder('probe')
-  await fetchPlugin({ source: 'github:o/r', commit, into: join(probe, 'x'), download, whole: false })
+  const repos = {
+    'github:o/r': { 'skills/o1/SKILL.md': skill('o1', 'description: outside one\n') },
+    'github:o/w': {
+      '.claude-plugin/plugin.json': JSON.stringify({ name: 'whole', version: '1.0.0' }),
+      '.claude-plugin/marketplace.json': JSON.stringify({ name: 'whole-market', plugins: [{ name: 'whole', source: './' }] }),
+      'skills/w1/SKILL.md': skill('w1', 'description: whole one\n'),
+    },
+  }
+  const download = async ({ source }) => tarballOf(repos[source], commit)
+  const checksumOf = async (source, whole) => {
+    const probe = tempFolder('probe')
+    await fetchPlugin({ source, commit, into: join(probe, 'x'), download, whole })
+    return treeChecksum(join(probe, 'x'))
+  }
   const root = tempFolder('root')
   put(root, {
     'config/config.json': JSON.stringify({ plugins: {
       mine: {},
       'only-codex': { agents: ['codex', 'pi'] },
-      outside: { source: 'github:o/r', tag: 'v1', commit, checksum: treeChecksum(join(probe, 'x')) },
+      outside: { source: 'github:o/r', tag: 'v1', commit, checksum: await checksumOf('github:o/r', false) },
+      whole: { source: 'github:o/w', tag: 'v1', install: 'plugin', commit, checksum: await checksumOf('github:o/w', true) },
       'which-skill': {},
     } }),
     'config/dotfiles.json': '{}',
@@ -120,10 +132,12 @@ test('a built bundle has one row per skill, which-skill once, and no altered plu
   execFileSync('tar', ['-xzf', out, '-C', unpacked])
   const bundle = join(unpacked, 'package')
   const text = readFileSync(join(bundle, 'plugins/which-skill/SKILL.md'), 'utf8')
-  const rows = text.split('\n').filter(line => line.startsWith('| `'))
-  assert.deepEqual(rows.map(row => row.match(/^\| `([^`]+)`/)[1]), ['mine', 'o1', 'only-codex', 'which-skill'])
-  assert.match(rows[0], /\*\(you type\)\*/)
-  assert.match(rows[2], /Codex and Pi only/)
+  const rows = Object.fromEntries(text.split('\n').filter(line => line.startsWith('| `')).map(row => [row.match(/^\| `([^`]+)`/)[1], row]))
+  assert.deepEqual(Object.keys(rows), ['mine', 'o1', 'only-codex', 'w1', 'which-skill'])
+  assert.match(rows.mine, /\*\(you type\)\*/)
+  assert.match(rows['only-codex'], /Codex and Pi only/)
+  assert.match(rows.w1, /Claude Code and Codex list it as `whole:w1`/)
+  for (const name of ['mine', 'o1', 'w1', 'which-skill']) assert.doesNotMatch(rows[name], /(?:Code|Codex|Pi|Antigravity) only\./, name)
   assert.ok(!text.includes('<generated table>'))
   assert.deepEqual(alteredPlugins(bundle, readBuild(bundle)), [])
   assert.ok(readFileSync(join(repoRoot, 'plugins/which-skill/SKILL.md'), 'utf8').includes('<generated table>'))
