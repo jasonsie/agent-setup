@@ -11,13 +11,13 @@ This skill is the pointer to it.
 1. **Load it.** Run `herdr --skill` and follow what it prints for the rest of the task. It
    opens with the `HERDR_ENV` check: outside a Herdr pane, say so and stop. When `herdr` is
    not on PATH, say Herdr is not installed (`brew install herdr`) and stop.
-2. **Spawned agents, worktree flow on.** In a repo where `ai-dotfiles worktree list` shows
+2. **Spawned agents, worktree flow on.** In a repo where `agent-flow worktree list` shows
    `flow: on`, split each spawned agent's pane with `--cwd` set to the main checkout (the
    parent of `git rev-parse --path-format=absolute --git-common-dir`), then `agent start`
    in it. Its first edit there is stopped with "name this work", and it makes its own
-   worktree with `ai-dotfiles worktree new` and ships its own PR (the `worktree-guard`
+   worktree with `agent-flow worktree new` and ships its own PR (the `worktree-guard`
    skill). Your own worktree belongs to your session, so an agent started in it has its
-   edits refused. Make worktrees with `ai-dotfiles worktree new`: those from
+   edits refused. Make worktrees with `agent-flow worktree new`: those from
    `herdr worktree` sit outside `.claude/worktrees/`, where the guard does not reach.
 
 ## Setup, once per Mac, by hand
@@ -26,7 +26,7 @@ Herdr (`brew install herdr`) is a terminal multiplexer for coding agents: a back
 owns the panes and knows which agent runs in each, and its CLI lets one agent split a pane, start
 another agent there, prompt it, wait on it and read its output. Herdr itself, its integrations and
 `~/.config/herdr/config.toml` are set up by hand on each Mac: Herdr owns those files, and not
-every Mac runs it. This repo adds this skill and the `herdr-title` hook, which labels each
+every Mac runs it. agent-flow adds the `herdr-title` hook, which labels each
 agent's row in Herdr's sidebar (its `SKILL.md` has the sidebar lines).
 
 - **Integrations:** `herdr integration install pi`, then `claude`, `codex` and
@@ -35,8 +35,8 @@ agent's row in Herdr's sidebar (its `SKILL.md` has the sidebar lines).
   other three are a hook script plus Herdr's own entries in the CLI's hook file (Codex also gets
   `[features] hooks = true` in `config.toml`, and asks for the hook's approval in `/hooks`). They
   report the session, so a pane comes back in it after a server restart; Herdr still reads those
-  three CLIs' state off the screen. The ai-dotfiles installer finds its own
-  hook entries by their command and leaves Herdr's alone. `herdr integration status` lists them and
+  three CLIs' state off the screen. agent-setup appends its own Codex hooks to
+  `~/.codex/hooks.json` and leaves Herdr's entries alone. `herdr integration status` lists them and
   their versions; `herdr integration uninstall <cli>` takes one out.
 - **Upgrade:** `brew upgrade herdr`, then install the integrations again so their versions match
   the new binary. The running server keeps the old binary until it restarts (`herdr status`
