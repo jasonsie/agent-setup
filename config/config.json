@@ -153,6 +153,7 @@
       }
     },
     "addyosmani-pattern-dev": {"source": "github:sieener/addyosmani-pattern-dev", "tag": "addyosmani-pattern-dev--v1.0.0-sieener.3", "commit": "d9c719bf932a65b8e0f0dfe08be6c0423ebb61a2", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"},
+    "addyosmani-clarity": {"source": "github:sieener/addyosmani-clarity", "tag": "addyosmani-clarity--v0.2.1-sieener.1", "commit": "9556188a286abf2db840c2e65282ded91ea90bc0", "checksum": "sha256-tree:6d269e5d20977b33c46005136da90b24fd409a912665ca8581e984fbdaf943c1"},
     "mount-plan": {"source": "github:jasonsie/mount-plan", "tag": "mount-plan--v0.1.0", "commit": "537d422450163527fc81f05c4edb1a0367c62ee2", "checksum": "sha256-tree:ed17037bfa6da6ce4d19c046316245dcfe078da1ed95e346aa0fd1e3a4b92890"},
     "web-clipper": {"source": "github:jasonsie/web-clipper", "tag": "web-clipper--v2.3.0", "install": "plugin", "commit": "b57770eb0f561b1550df6c73fcc679c7f7d435dc", "checksum": "sha256-tree:25a8cb958a91fc9c884e9bea32051ede578a689c18931206ae02ca764ab5e10f"},
     "zkfy": {

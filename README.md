@@ -163,6 +163,7 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `mattpocock-skills` | 29 | `matt-` | Matt Pocock's engineering skills: grilling a plan, test-first work, PRs |
 | `addyosmani-agent-skills` | 26 | `addy-` | Addy Osmani's production-grade workflows for each phase of building software |
 | `obra-superpowers` | 15 | `obra-` | Jesse Vincent's method: brainstorm, plan, run subagents, debug, review. For Codex, Pi and Antigravity; Claude Code keeps its own synced copy |
+| `addyosmani-clarity` | 1 | none | Addy Osmani's skill for clearer prose: co-write, rewrite, review, lint; lint needs `python3` |
 | `addyosmani-pattern-dev` | 58 | `js-`, `react-`, `vue-` | patterns.dev's design and performance patterns for JavaScript, React and Vue |
 | `cathrynlavery-diagram-design` | 1 | none | editorial diagrams and charts from a description |
 | `tt-a1i-archify` | 2 | none | architecture diagrams traced from a repo's code |
