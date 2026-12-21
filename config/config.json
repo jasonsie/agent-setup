@@ -173,10 +173,10 @@
     },
     "daily-log": {
       "source": "github:jasonsie/daily-log-plugin",
-      "tag": "daily-log--v1.1.0",
+      "tag": "daily-log--v1.1.1",
       "install": "plugin",
-      "commit": "20202e2c3396c31eb8d7603e11a2f92dea7439ee",
-      "checksum": "sha256-tree:791e8aefa811ecf8a93151e86b7a916714dfaac30e5b4a80d0e1928909e14ff4",
+      "commit": "1efdb1d6eabe803bcb90c60e5742cca46ce0ff65",
+      "checksum": "sha256-tree:bb8df681584aa8c0fe3ad32d38c7f9a5575d8312df6c5ae4dc9f4755dc07bf5a",
       "accepted": {
         "hidden-text skills/daily-log/LOG-FORMAT.md 38a1ac4a3f51ac9d9d1bcd747bef517b": "Names the weekly-report markers."
       }
