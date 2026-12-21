@@ -133,7 +133,7 @@ Codex runs a plugin's hooks only after you trust them once: open `/hooks` in Cod
 
 ### After a fresh home
 
-Tools that register themselves in an agent's own files are not agent-setup's. Run their own setup again, for example `rea setup`.
+Tools that register themselves in an agent's own files are not agent-setup's. Run their own setup again, for example `herdr integration install claude`.
 
 ### Files only
 
