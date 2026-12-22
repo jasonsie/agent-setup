@@ -170,7 +170,7 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `mount-plan` | 1 | none | Taiwan hiking trail sheets (offline HTML + phone-sized PDF) |
 | `agent-flow` | 12 | none | working rules for agents, enforced by hooks: a worktree per task, small explained commits, shipping and landing a PR; command `agent-flow`. Whole |
 | `web-teardown` | 1 | none | how a running website is built, from what a browser records; command `web-teardown`. Whole |
-| `zkfy` | 13 | none | Zettelkasten notes for an Obsidian vault; commands `vault-knowledge`, `zkfy-hook`; needs `web-clipper`. Whole |
+| `zkfy` | 14 | none | Zettelkasten notes for an Obsidian vault; commands `vault-knowledge`, `zkfy-hook`; needs `web-clipper`. Whole |
 | `daily-log` | 1 | none | a daily work journal and the 04:00 pass that logs yesterday's work; command `daily-log`. Whole |
 | `web-clipper` | 1 | none | clip a web page into an Obsidian vault with its images; command `web-clipper`. Whole |
 

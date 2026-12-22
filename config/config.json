@@ -158,16 +158,16 @@
     "web-clipper": {"source": "github:jasonsie/web-clipper", "tag": "web-clipper--v2.3.0", "install": "plugin", "commit": "b57770eb0f561b1550df6c73fcc679c7f7d435dc", "checksum": "sha256-tree:25a8cb958a91fc9c884e9bea32051ede578a689c18931206ae02ca764ab5e10f"},
     "zkfy": {
       "source": "github:jasonsie/zkfy",
-      "tag": "zkfy--v1.14.0",
+      "tag": "zkfy--v1.16.0",
       "install": "plugin",
-      "commit": "c5cb4633ea0dadac8304411f89195e6a162543ae",
-      "checksum": "sha256-tree:8cdaf7a3cee97bda293f785bfcff800bbadc93c634976812da48659f61643517",
+      "commit": "35777bbf5bd4438a8064e0d225d64c96f497690e",
+      "checksum": "sha256-tree:6b249bb2782397896ee1631921ed021ffb2344042f0ab5d22d2c1a75b130584c",
       "accepted": {
         "hidden-text docs/CODEMAPS/plugin.md feeaa3d7a747bb6ecb6695194b913cb8": "A generated-on comment at the top of a doc.",
+        "skips-safety skills/note-land/SKILL.md 24aa97b5bef4d0695e49d85fa432022e": "A line that says never to use --no-verify.",
         "skips-safety skills/note-update/SKILL.md ed458efd2eae195a3050750c5877204d": "A line that says never to use --no-verify.",
         "hidden-text skills/notion-to-zk/SKILL.md 25ffc56acf02d4cbf1dc0bfdba55fa73": "A marker comment named in inline code, not run.",
-        "skips-safety skills/source-to-zk/SKILL.md af29cdfc809c2bee1d911b8c9945d3ca": "A line that says never to use --no-verify.",
-        "skips-safety skills/source-to-zk/SKILL.md af75b858f2b17fd5b7feb866195e4dcf": "A line that says never to use --no-verify.",
+        "skips-safety skills/source-to-zk/SKILL.md f9089943b06abf0144538f05d6edd741": "A line that says never to use --no-verify.",
         "hidden-text skills/vault-lint/references/checks.md 7d8ea19bf350470c3c78b6d74680815b": "A marker comment named in inline code, not run.",
         "hidden-text skills/vault-lint/references/checks.md a69f392405f51765f30b1160dbd001ae": "A marker comment named in inline code, not run."
       }
