@@ -196,10 +196,10 @@
     },
     "agent-flow": {
       "source": "github:jasonsie/agent-flow",
-      "tag": "agent-flow--v0.1.0",
+      "tag": "agent-flow--v0.2.0",
       "install": "plugin",
-      "commit": "ba3c039f536d6714067b4d078c33c4eaf6d16779",
-      "checksum": "sha256-tree:e521db52e13b8bf71a3d0ea39aab2ccfdb919c2cbde9342c35c69e4ec7daa5c6",
+      "commit": "5dd56e3921384545f04910939ed138bf6b47c12c",
+      "checksum": "sha256-tree:558811a3cf4a93f04126dbc7797ab0a3095f5d19b4fed364d41de82077d6d9bd",
       "accepted": {
         "deletes-home scripts/tests/test_worktree_guard.py ff2e81757a8eb44e17add8e90925befa": "A test that checks the guard refuses rm -rf; nothing runs it."
       }
