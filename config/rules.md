@@ -30,6 +30,23 @@ Load the best match from the list or the table and say so in one line: `Skill: <
 
 ## Subagents
 
-If available, delegate self-contained subtasks to subagents on a cheaper, faster
-model; run independent ones in parallel. Keep the strongest model for planning,
-review, and hard debugging; verify subagent results.
+When you can start subagents and the task allows them, delegate:
+
+- **Reviewing** a document or a diff: a fresh subagent on the same model as you.
+- **Reading and checking** (docs, facts, links, logs, CI) that runs past about 300 lines: a
+  cheaper, faster model.
+- **Any other self-contained subtask**: a cheaper, faster model.
+
+Keep in the main context: planning, deciding, hard debugging, and text you will edit or
+follow. Run independent subagents in parallel. Every brief, to a subagent or to a worker in
+another session, fills in:
+
+```text
+Goal: <what to find, judge or make>
+Paths: <files, URLs, PR>
+First load the skill: <name, or none>
+Hand back: the verdict, then findings as path:line with a quote, 300 words at most
+```
+
+Verify a result where it points before you act on it: open the cited lines, or run the tests
+on a change. When you are the one holding a brief, do the work yourself.
