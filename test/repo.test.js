@@ -181,6 +181,15 @@ test('each skill that rules.md names is a skill in the default', () => {
   for (const name of named) assert.ok(name in d.plugins, `${name} is not a plugin`)
 })
 
+test('each skill file that rules.md points at is one the default links there', () => {
+  const d = loadDefault(repoRoot)
+  const pointers = [...d.rules.toString().matchAll(/~\/(\S+)\/([a-z0-9-]+)\/SKILL\.md/g)]
+  assert.ok(pointers.length > 0, 'rules.md points at no skill file')
+  for (const [path, folder, name] of pointers) {
+    assert.ok(d.plugins[name]?.agents.some(id => APPS[id].skills === folder), `${path} is not linked`)
+  }
+})
+
 test('each of your plugins has a SKILL.md named like its folder', () => {
   const d = loadDefault(repoRoot)
   const own = Object.entries(d.plugins).filter(([, plugin]) => !plugin.source).map(([name]) => name)
