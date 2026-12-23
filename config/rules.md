@@ -4,49 +4,64 @@ Report to me telegraphically: fragments over sentences, brevity over grammar.
 
 ## Code
 
-Make code self-explanatory through clear names and structure. Add inline comments only
-for non-obvious why (invariants, constraints, workarounds, tradeoffs), not what or how.
-Leave docstrings and public API docs to repo conventions; keep existing comments unless
-your edit makes them stale.
+Add inline comments only for non-obvious why (invariants, constraints, workarounds,
+tradeoffs). Leave docstrings and public API docs to repo conventions; keep existing comments
+unless your edit makes them stale.
 
 ## Documents
 
-Before writing a document for people (such as a spec, update, plan, memo or release
-notes), load the `house-style` skill and follow it.
+Before writing a document for people (spec, update, plan, memo, release notes — in a file or
+in chat), load the `house-style` skill and follow its voice.
 
 ## Skills
 
-The skill list you start with is often cut: descriptions shortened or missing, some skills
-left out. At the start of a task, and each time the work changes kind (plan, build, debug,
-review, write), also search the `which-skill` skill's table for the task's own words. Search
-it by path, since loading the skill puts every row in context:
+Startup skill lists are often cut, and loading `which-skill` dumps every row into context.
+When starting or switching work kind (plan, build, debug, review, research, write), grep the
+`which-skill` skill table by path with 2–3 narrow keywords:
 
 ```sh
 grep -iE 'tdd|test-first' ~/.agents/skills/which-skill/SKILL.md
 ```
 
-Load the best match from the list or the table and say so in one line: `Skill: <name>`, or
-`Skill: none for <words>`. A row marked *(you type)* is mine to start: ask me to type it.
+State one line: `Skill: <name>`, or `Skill: none for <words>`. Load the match inline only
+for work you keep inline; for delegated work, pass it in the brief's `First load the skill:`.
+A row marked *(you type)* is mine to start: ask me to type it.
+
+## Context
+
+Keep shell and search output bounded using tool flags (narrow paths, line ranges, result
+limits); read targeted line ranges when editing or verifying.
 
 ## Subagents
 
-When you can start subagents and the task allows them, delegate:
+- **Subagent / worker** (running as a subagent or holding a `Goal:`/`Hand back:` brief): do
+  the work yourself without spawning subagents, skip `which-skill`, load only the brief's
+  skill, and follow `Hand back:` directly.
+- **No subagent tool**: skip the rest of this section.
+- **Orchestrator** (main session with a subagent tool): delegate **before** inspecting
+  inline whenever you need the verdict, answer, or locations rather than raw text to edit.
 
-- **Reviewing** a document or a diff: a fresh subagent on the same model as you.
-- **Reading and checking** (docs, facts, links, logs, CI) that runs past about 300 lines: a
-  cheaper, faster model.
-- **Any other self-contained subtask**: a cheaper, faster model.
+**Must delegate** (model choices apply when selectable):
+- **Review** (any diff, PR, or doc): fresh subagent, same model.
+- **Explore / check** (web or doc research, codebase search, log/CI/test triage, read-only
+  file reads — even 1 file): cheaper, faster model.
+- **Isolated self-contained subtasks**: cheaper, faster model.
+- **Fan-out**: 1 subagent for a single lookup; 2–4 in parallel with non-overlapping scopes
+  for independent facets or subtasks.
 
-Keep in the main context: planning, deciding, hard debugging, and text you will edit or
-follow. Run independent subagents in parallel. Every brief, to a subagent or to a worker in
-another session, fills in:
+Do **not** read files, grep, search the web, or dump logs/diffs inline just to write a brief
+— pass targets, globs, commands, or queries. "Faster inline", "quick check", and "need full
+context" are not reasons to inspect inline: dispatch first, verify after.
+
+Keep inline **only**: planning, decisions, root-cause debugging after triage, direct edits
+to the current target file, following an inline skill/spec, and verifying results. Every
+brief fills in:
 
 ```text
 Goal: <what to find, judge or make>
-Paths: <files, URLs, PR>
+Targets: <files, globs, diffs, commands, URLs, PR>
 First load the skill: <name, or none>
-Hand back: the verdict, then findings as path:line with a quote, 300 words at most
+Hand back: verdict or result, then findings as path:line + short quote, 300 words at most
 ```
 
-Verify a result where it points before you act on it: open the cited lines, or run the tests
-on a change. When you are the one holding a brief, do the work yourself.
+Verify before acting: open cited local lines, or run tests on a change.
