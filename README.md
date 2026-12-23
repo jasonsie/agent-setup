@@ -188,4 +188,4 @@ Skills-only plugins carry skills only. Whole plugins carry everything: commands,
 node --test test/*.test.js
 ```
 
-No dependencies to install. `AGENTS.md` has the layout and the rules for contributors. Third-party licences are in `THIRD-PARTY-NOTICES.md`; this repo's own is `LICENSE` (MIT).
+No dependencies to install. Third-party licences are in `THIRD-PARTY-NOTICES.md`; this repo's own is `LICENSE` (MIT).
