@@ -78,10 +78,9 @@ Done when the person has said yes to one proposal.
   stop at the approved text and give it to the person to apply on their machine.
 - **Global, outside a cloud session**: ask for the person's agent-setup checkout. From it, run
   `agent-flow worktree new docs/learn-<slug>`; edit in the worktree it prints. A rule is an edit to
-  `config/rules.md`; a skill is `plugins/<name>/SKILL.md` and its line in `config/config.json`. Follow
-  that repo's `AGENTS.md`, commit with the `small-commits` skill, and run the `ship-pr` skill. Report
-  the PR number: the person approves it like any other, and after the merge runs `agent-setup update`
-  on each device.
+  `config/rules.md`; a skill is `plugins/<name>/SKILL.md` and its line in `config/config.json`. Commit
+  with the `small-commits` skill, and run the `ship-pr` skill. Report the PR number: the person approves
+  it like any other, and after the merge runs `agent-setup update` on each device.
 
 Done when the change is committed, the PR is open, or the person holds the global text.
 
