@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadDefault, ConfigError } from '../src/config.js'
+import { loadDefault, follows, ConfigError } from '../src/config.js'
 import { APPS } from '../src/apps.js'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -136,6 +136,23 @@ test('install takes only "plugin", and needs a source', () => {
     const { plugins } = loadDefault(root)
     assert.equal(plugins.outside.install, 'plugin')
     assert.equal('install' in plugins.tutor, false)
+  } finally {
+    rmSync(root, { recursive: true })
+  }
+})
+
+test('follow takes only "latest", and needs a source and a release tag', () => {
+  const outside = (tag, follow) => p => { p.config.plugins.outside = { source: 'github:a/b', tag, follow } }
+  assert.match(loadError(outside('v1', 'newest')).message, /follow.*only value is "latest"/)
+  assert.match(loadError(p => { p.config.plugins.tutor.follow = 'latest' }).message, /tutor.*follow.*no source/)
+  assert.match(loadError(outside('v1', 'latest')).message, /outside--v1\.2\.3/)
+  assert.match(loadError(outside(1, 'latest')).message, /outside.*tag must be a string/)
+  const root = makeDefault(outside('outside--v1.0.0', 'latest'))
+  try {
+    const { plugins } = loadDefault(root)
+    assert.equal(plugins.outside.follow, 'latest')
+    assert.equal(follows(plugins.outside), true)
+    assert.equal(follows(plugins.tutor), false)
   } finally {
     rmSync(root, { recursive: true })
   }
