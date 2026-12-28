@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, symlinkSync, chmodSync, lstatSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
-import { fetchPlugin, pluginManifest, rewriteEntry, commitOfTag, approve, checkAll } from '../src/approve.js'
+import { fetchPlugin, pluginManifest, rewriteEntry, commitOfTag, releasesIn, approve, checkAll } from '../src/approve.js'
 import { build } from '../src/bundle.js'
 import { loadDefault } from '../src/config.js'
 import { treeChecksum } from '../src/files.js'
@@ -228,6 +228,16 @@ test('commitOfTag prefers the commit an annotated tag peels to', () => {
   assert.equal(commitOfTag('', 'v1'), undefined)
 })
 
+test('releasesIn gives the release tags newest first, each at the commit it peels to', () => {
+  const line = (digit, tag) => `${digit.repeat(40)}\trefs/tags/${tag}\n`
+  const listing = line('1', 'outside--v1.9.2') + line('2', 'outside--v1.10.0') + line('3', 'outside--v1.10.0^{}') + line('4', 'outside--v2.0.0-rc.1')
+  assert.deepEqual(releasesIn(listing, 'outside'), [
+    { tag: 'outside--v1.10.0', commit: '3'.repeat(40) },
+    { tag: 'outside--v1.9.2', commit: '1'.repeat(40) },
+  ])
+  assert.deepEqual(releasesIn('', 'outside'), [])
+})
+
 // ---- approve
 
 const COMMIT_2 = 'b'.repeat(40)
@@ -269,6 +279,10 @@ function networkOf(t, repos, tags) {
     printed,
     print: line => printed.push(line),
     resolveTag: async ({ source, tag }) => tags[`${source}#${tag}`],
+    listReleases: async ({ source, name }) => releasesIn(Object.entries(tags)
+      .filter(([key]) => key.startsWith(`${source}#`))
+      .map(([key, commit]) => `${commit}\trefs/tags/${key.slice(source.length + 1)}\n`)
+      .join(''), name),
     download: async ({ source, commit }) => tarballOf(t, repos[`${source}@${commit}`], commit),
   }
 }
@@ -319,6 +333,54 @@ test('approve at a new commit keeps reasons still needed, drops the gone, and sh
   assert.match(shown, /-old line/)
   assert.match(shown, /\+git commit --no-verify/)
   assert.match(shown, new RegExp(`https://github.com/o/r/compare/${COMMIT}\\.\\.\\.${COMMIT_2}`))
+})
+
+const FOLLOWING = CONFIG.replace('"tag": "v1"}', `"tag": "outside--v1.0.0", "follow": "latest"}`)
+const unasked = what => async () => assert.fail(`${what} was called`)
+
+test('approve takes the newest release of a following plugin, and records its tag', async t => {
+  const old = { 'skills/a/SKILL.md': `${SKILL('a')}old line\n` }
+  const config = FOLLOWING.replace('"follow": "latest"}', `"follow": "latest", "commit": "${COMMIT}", "checksum": "${await checksumOf(old)}", "accepted": {}}`)
+  const root = rootWith(t, config)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: old, [`github:o/r@${COMMIT_2}`]: risky() }, {
+    'github:o/r#outside--v1.0.0': COMMIT,
+    'github:o/r#outside--v1.1.0': COMMIT_2,
+  })
+  await approve({ root, name: 'outside', ...network, resolveTag: unasked('resolveTag') })
+  const entry = entryOf(root, 'outside')
+  assert.equal(entry.tag, 'outside--v1.1.0')
+  assert.equal(entry.commit, COMMIT_2)
+  assert.equal(entry.checksum, await checksumOf(risky()))
+  assert.equal(entry.follow, 'latest')
+  assert.deepEqual(Object.keys(entry), ['source', 'tag', 'follow', 'commit', 'checksum', 'accepted'])
+  assert.deepEqual(Object.values(entry.accepted), [''])
+  const moved = network.printed.indexOf('outside: outside--v1.0.0 → outside--v1.1.0')
+  assert.ok(moved >= 0 && moved < network.printed.findIndex(line => line.startsWith('outside: 1 finding')))
+  assert.match(network.printed.join('\n'), new RegExp(`https://github.com/o/r/compare/${COMMIT}\\.\\.\\.${COMMIT_2}`))
+})
+
+test('approve says nothing of the tag when the newest release is the one on record', async t => {
+  const root = rootWith(t, FOLLOWING)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky() }, { 'github:o/r#outside--v1.0.0': COMMIT })
+  await approve({ root, name: 'outside', ...network })
+  assert.doesNotMatch(network.printed.join('\n'), /→/)
+  assert.equal(entryOf(root, 'outside').tag, 'outside--v1.0.0')
+})
+
+test('approve of a following plugin with no release tag says the form, and writes nothing', async t => {
+  const root = rootWith(t, FOLLOWING)
+  await assert.rejects(
+    approve({ root, name: 'outside', ...networkOf(t, {}, { 'github:o/r#v1': COMMIT }) }),
+    /outside.*must look like outside--v1\.2\.3/,
+  )
+  assert.equal(configOf(root), FOLLOWING)
+})
+
+test('approve lists no releases for a plugin that does not follow them', async t => {
+  const root = rootWith(t)
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: risky() }, { 'github:o/r#v1': COMMIT })
+  await approve({ root, name: 'outside', ...network, listReleases: unasked('listReleases') })
+  assert.equal(entryOf(root, 'outside').tag, 'v1')
 })
 
 // R42: the checksum ties the bytes CI scanned to the bytes the release bundles.
