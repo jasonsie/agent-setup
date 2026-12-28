@@ -116,3 +116,17 @@ export async function takeNewest({ folder, plugins, last, list, download, print 
   for (const line of shipped) print(line)
   return followed
 }
+
+// The releases CI has not looked at: for each following plugin its newest, unless `built`, the last release's
+// build.json, records it as held back or, with nothing held, as the one that shipped.
+export async function unseenReleases({ plugins, built, list }) {
+  const news = []
+  for (const [name, { source, tag }] of Object.entries(plugins).filter(([, entry]) => follows(entry))) {
+    const newest = (await list({ source, name })).find((release) => isNewer(name, release.tag, tag))
+    if (!newest) continue
+    const had = built.followed?.[name]
+    const seen = had?.held ?? had
+    if (newest.tag !== seen?.tag || newest.commit !== seen.commit) news.push({ name, tag: newest.tag })
+  }
+  return news
+}

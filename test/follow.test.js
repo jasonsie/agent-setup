@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadDefault } from '../src/config.js'
-import { whyHold } from '../src/follow.js'
+import { unseenReleases, whyHold } from '../src/follow.js'
 import { scan } from '../src/scan.js'
 import { put, runnable, tempFolder } from './helpers.js'
 
@@ -127,4 +127,43 @@ test('whyHold looks at no manifest or command of a plugin that is not whole', ()
   const outside = { 'a/SKILL.md': SKILL('a') }
   const root = fetched({ outside, multi: MULTI_ALONE, bins: { outside: ['claude'] }, whole: false })
   assert.deepEqual(why(root), [])
+})
+
+// ---- unseenReleases
+
+const release = (patch, commit = String(patch)) => ({ tag: `outside--v1.0.${patch}`, commit: commit.repeat(40) })
+const FOLLOWING = { outside: { source: 'github:o/outside', tag: 'outside--v1.0.0', commit: '0'.repeat(40), follow: 'latest' } }
+const unseen = (built, releases = [release(2), release(1)]) =>
+  unseenReleases({ plugins: FOLLOWING, built, list: async () => releases })
+const NEWS = [{ name: 'outside', tag: 'outside--v1.0.2' }]
+const followedAs = entry => ({ followed: { outside: entry } })
+
+test('unseenReleases lists the newest release of a plugin the last bundle did not follow', async () => {
+  assert.deepEqual(await unseen({ followed: {} }), NEWS)
+})
+
+test('unseenReleases does not list the release that shipped', async () => {
+  assert.deepEqual(await unseen(followedAs(release(2))), [])
+})
+
+test('unseenReleases does not list the release that was held back', async () => {
+  assert.deepEqual(await unseen(followedAs({ ...release(1), held: release(2) })), [])
+})
+
+test('unseenReleases lists the tag that shipped when it is at another commit', async () => {
+  assert.deepEqual(await unseen(followedAs(release(2, 'a'))), NEWS)
+})
+
+test('unseenReleases lists the newest release when the bundle has no followed', async () => {
+  assert.deepEqual(await unseen({}), NEWS)
+})
+
+test('unseenReleases lists nothing when no release is newer than the config\'s', async () => {
+  assert.deepEqual(await unseen({}, [release(0, 'a')]), [])
+})
+
+test('unseenReleases asks nothing about a plugin that does not follow its releases', async () => {
+  const plugins = { outside: { ...FOLLOWING.outside, follow: undefined }, own: {} }
+  const list = async () => assert.fail('list was called')
+  assert.deepEqual(await unseenReleases({ plugins, built: {}, list }), [])
 })

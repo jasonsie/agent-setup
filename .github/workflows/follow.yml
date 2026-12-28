@@ -1,0 +1,29 @@
+name: follow
+
+# Its own file: ci's run number is the release version, and a run waiting in ci replaces another.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Start ci when a followed plugin has a release the last bundle has not seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/agent-setup.tgz" -o "$RUNNER_TEMP/last.tgz"
+          tar -xzf "$RUNNER_TEMP/last.tgz" -C "$RUNNER_TEMP" package/build.json
+          news="$(node bin/agent-setup.js plugin news "$RUNNER_TEMP/package")"
+          echo "${news:-nothing new}"
+          if [ -n "$news" ]; then gh workflow run ci.yml --ref main; fi

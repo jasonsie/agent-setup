@@ -25,8 +25,7 @@ export async function build({
 }) {
   if (!VERSION.test(version ?? '')) throw new Error(`version "${version}" is not a plain version`)
   // A guard that is silently off would let devices go back.
-  const before = last === undefined ? undefined : readBuild(last)
-  if (before === null) throw new Error(`${last} is not an unpacked bundle`)
+  const before = last === undefined ? undefined : readUnpacked(last)
   const { plugins } = loadDefault(root)
   const stage = mkdtempSync(join(tmpdir(), 'agent-setup-build-'))
   try {
@@ -86,6 +85,12 @@ export function readBuild(root) {
   } catch {
     return null
   }
+}
+
+export function readUnpacked(folder) {
+  const built = readBuild(folder)
+  if (!built) throw new Error(`${folder} is not an unpacked bundle`)
+  return built
 }
 
 function pluginsInConfig(root) {

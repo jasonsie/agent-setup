@@ -6,13 +6,15 @@ import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node
 import { fileURLToPath } from 'node:url'
 import { keepEarlierClaims } from '../src/agents.js'
 import { apply } from '../src/apply.js'
-import { approve, checkAll } from '../src/approve.js'
-import { alteredPlugins, build, fetchBundle, readBuild } from '../src/bundle.js'
+import { approve, checkAll, listReleases } from '../src/approve.js'
+import { alteredPlugins, build, fetchBundle, readBuild, readUnpacked } from '../src/bundle.js'
 import { ConfigError, loadDefault } from '../src/config.js'
+import { unseenReleases } from '../src/follow.js'
 import { copyName, freeName, installSelf, linkOnOurPaths, paths, readState, removeSelf, saveState, stamp } from '../src/install.js'
 import { plan } from '../src/plan.js'
 import { keepEarlierPluginClaims } from '../src/plugins.js'
 import { waitForEnter } from '../src/prompt.js'
+import { shownVersion } from '../src/releases.js'
 import { escapeControls } from '../src/scan.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -197,7 +199,13 @@ async function plugin([subcommand, name]) {
     if (problems.length === 0) say('plugins ok')
     return problems.length === 0 ? 0 : 1
   }
-  complain('usage: agent-setup plugin approve <name> | plugin check')
+  if (subcommand === 'news' && name) {
+    const built = readUnpacked(name)
+    const news = await unseenReleases({ plugins: loadDefault(root).plugins, built, list: listReleases })
+    for (const { name: who, tag } of news) say(`${who} ${shownVersion(who, tag)}`)
+    return 0
+  }
+  complain('usage: agent-setup plugin approve <name> | plugin check | plugin news <folder>')
   return 1
 }
 

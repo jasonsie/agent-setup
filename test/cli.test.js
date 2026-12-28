@@ -154,6 +154,19 @@ test('build takes the last release\'s bundle folder, and refuses a flag it does 
   }
 })
 
+test('plugin news prints nothing where no plugin follows, and refuses a folder that holds no bundle', () => {
+  const source = makeSource()
+  const last = tempFolder('last')
+  writeFileSync(join(last, 'build.json'), JSON.stringify({ version: '0.9.0', plugins: {} }))
+  const run = (folder) => agentSetup(makeDevice(), ['plugin', 'news', folder], { tool: join(source, 'bin/agent-setup.js') })
+  const quiet = run(last)
+  assert.equal(quiet.code, 0, quiet.both)
+  assert.equal(quiet.both, '')
+  const empty = run(tempFolder('empty'))
+  assert.equal(empty.code, 1, empty.both)
+  assert.match(empty.err, /is not an unpacked bundle/)
+})
+
 test('a plugin script with its run bit set still has it on the device', async () => {
   const { device } = await installed()
   const script = join(device.home, '.claude/skills/house-style/scripts/run.sh')
