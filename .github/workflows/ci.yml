@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 
-# Runs on main go one after another in start order, so the newest merge publishes last and stays Latest.
+# Runs on main go one after another in start order, so the newest run publishes last and stays Latest.
 # A run waiting behind another is replaced by a newer waiting run; only the newest ever releases.
 concurrency:
   group: ci-${{ github.ref }}

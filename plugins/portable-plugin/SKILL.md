@@ -45,30 +45,30 @@ Antigravity 1.6.0 and Pi 1.7.0. The hook facts were checked with Codex 0.172 and
    Then take the path that the plugin's entry in agent-setup's `config/config.json` calls for.
    - It has `"follow": "latest"`:
      1. Run `gh workflow run follow.yml --repo jasonsie/agent-setup`. It prints a run URL;
-        the number at its end is the follow id. Run
-        `gh run watch <follow id> --repo jasonsie/agent-setup --exit-status`. It ends with the build,
-        after 1 to 7 minutes.
+        the number at its end is the follow id. If it says that the workflow is disabled, run
+        `gh workflow enable follow.yml --repo jasonsie/agent-setup` and start it again. Run
+        `gh run watch <follow id> --repo jasonsie/agent-setup --exit-status --interval 30`. It ends
+        with the build, after 1 to 7 minutes.
      2. It failed: `gh run view <follow id> --repo jasonsie/agent-setup --log` prints the URL of
         the ci run it started; the number at its end is the ci id. If
         `gh run view <ci id> --repo jasonsie/agent-setup --json conclusion --jq .conclusion` says
-        `cancelled`, a newer ci run on `main` replaced it, as happens when plugins are tagged one
-        after the other. Take that run's id from
+        `cancelled`, a newer ci run on `main` replaced it. Take that run's id from
         `gh run list --repo jasonsie/agent-setup --workflow ci.yml --branch main --limit 1 --json databaseId`,
-        watch it as in 1, and go on to 3 when it passes. For any other failure, or a log with no ci
-        run URL, show the owner the output of
-        `gh run view <failed id> --repo jasonsie/agent-setup --log-failed` and stop.
+        watch it as in 1, and go on to 3 when it passes. For any other failure, show the owner the
+        output of `gh run view <ci id> --repo jasonsie/agent-setup --log-failed` and stop. When the
+        log has no ci run URL, use the follow id there.
      3. It passed: run `gh release view --repo jasonsie/agent-setup --json body --jq .body`.
         It names the new tag, not as held back: run `agent-setup update`, and the release is done.
         It names the tag nowhere: tell the owner and stop.
      4. It marks the new tag held back: the log of the ci run that built it says why. Get that run's
         id with
         `gh run list --repo jasonsie/agent-setup --workflow ci.yml --branch main --status success --limit 1 --json databaseId`,
-        then run `gh run view <that id> --repo jasonsie/agent-setup --log | grep 'is held back'`.
+        then run `gh run view <that id> --repo jasonsie/agent-setup --log | grep 'is held back:'`.
         If every reason for the new version reads `no reason yet for <rule> <file>:<line>`, run
         `node bin/agent-setup.js plugin approve <name>` on a branch of the agent-setup checkout; the
         owner types each reason. Open the PR and ask the owner to merge it. Go on only once
-        `gh pr view <number> --repo jasonsie/agent-setup --json mergeCommit --jq .mergeCommit.oid`
-        prints a commit. Then
+        `gh pr view <number> --repo jasonsie/agent-setup --json state,mergeCommit --jq '.state, .mergeCommit.oid'`
+        prints `MERGED` and a commit; on `CLOSED`, stop. Then
         `gh run list --repo jasonsie/agent-setup --workflow ci.yml --commit <commit> --json databaseId`
         gives the id of the ci run that builds it; an empty list means GitHub has not made the run
         yet, so run the command again after a few seconds. Watch that run as in 1, handle a failure

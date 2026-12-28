@@ -122,7 +122,7 @@ With `"follow": "latest"`, CI ships the plugin's newest release: a tag `<name>--
 
 A release is held back for one of two reasons, and the build's log says which:
 
-- The scan has a **finding**, a line it flags, with no reason under `accepted`. On a branch, run `node bin/agent-setup.js plugin approve <name>`, type the reasons, open the PR and merge, as in [Approve an outside plugin](#approve-an-outside-plugin).
+- The scan has a **finding**, a line it flags, with no reason under `accepted`. On a branch, run `node bin/agent-setup.js plugin approve <name>`: it moves `tag` to the newest release and lists the findings. Type the reasons, open the PR and merge, as in [Approve an outside plugin](#approve-an-outside-plugin).
 - The release cannot be installed as it is. Its manifest is broken, say, or another plugin already has one of its skill or command names. Release the plugin again: approving does not cure this.
 
 CI then tries the next older release, and the other plugins still ship. If devices would go back to an older version, the build stops and releases nothing, unless the newer tag was deleted.
@@ -133,7 +133,9 @@ After you tag a release, start a build:
 gh workflow run follow.yml --repo jasonsie/agent-setup
 ```
 
-That run ends when the build does, and fails when the build fails. Otherwise an hourly check starts the build. GitHub can skip an hour, and stops the check after 60 days with no activity in the repo.
+That run ends when the build does, and fails when the build fails. If you start none, an hourly check does, though GitHub can skip an hour. After 60 days with no activity in the repo, GitHub turns the workflow off and refuses to start it. Turn it on again first: `gh workflow enable follow.yml --repo jasonsie/agent-setup`.
+
+To take a release back, delete its tag in the plugin's repo and start a build the same way. Devices go back to the release before it with their next `agent-setup update`. If `config.json` names that tag too, run `node bin/agent-setup.js plugin approve <name>`, which moves `tag` to the newest release left, and merge. Until then every check and build fails.
 
 What you give up: nobody reads these plugins' changes in this repo, hooks and commands included. Any pushed release tag ships if it passes the checks. Harmful instructions in plain words pass the scan, and here nobody does the reading that [would catch them](#what-the-scan-cannot-catch).
 
