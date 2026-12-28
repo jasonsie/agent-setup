@@ -26,4 +26,9 @@ jobs:
           tar -xzf "$RUNNER_TEMP/last.tgz" -C "$RUNNER_TEMP" package/build.json
           news="$(node bin/agent-setup.js plugin news "$RUNNER_TEMP/package")"
           echo "${news:-nothing new}"
-          if [ -n "$news" ]; then gh workflow run ci.yml --ref main; fi
+          if [ -n "$news" ]; then
+            run="$(gh workflow run ci.yml --ref main)"
+            echo "${run:?ci started, but gh did not name the run}"
+            # GitHub mails you when a scheduled run fails, not when a run its bot started does. So this one fails too.
+            gh run watch "${run##*/}" --interval 30 --exit-status > /dev/null
+          fi
