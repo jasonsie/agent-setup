@@ -95,7 +95,7 @@ An outside plugin comes from another repo, at a tag. The device never trusts the
 
 2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. A plugin marked `"install": "plugin"` is kept whole instead: every file, scanned, and in the checksum. Its manifest must list only itself at `"./"`, other agents' marketplace files are refused, and its `package.json` may not fetch or run anything. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
 3. Read the findings and the changes. Under `accepted`, type the reason for each finding, or drop the plugin. Only you write these reasons: a reason says you read the finding and chose to live with it.
-4. Open the PR. CI runs `node bin/agent-setup.js plugin check`. It fails if the tag no longer points to the commit, or a finding has no reason, or a reason has no finding left. A failing check cannot merge.
+4. Open the PR. CI runs `node bin/agent-setup.js plugin check`. It fails if the tag no longer points to the commit, a finding has no reason, a reason has no finding left, or a device would refuse the plugin, say for a command name another plugin has. A failing check cannot merge.
 5. On merge, CI downloads the plugin at its commit and records each plugin's checksum in the bundle. A **checksum** is a fingerprint of a plugin's files: change one byte and it changes.
 6. A device checks every plugin against those checksums before it writes anything. If one differs, nothing is written.
 

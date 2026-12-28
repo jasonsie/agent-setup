@@ -9,7 +9,7 @@ import { fetchPlugin, pluginManifest, rewriteEntry, commitOfTag, releasesIn, app
 import { build } from '../src/bundle.js'
 import { loadDefault } from '../src/config.js'
 import { treeChecksum } from '../src/files.js'
-import { unseenReleases } from '../src/follow.js'
+import { checkPlugins, unseenReleases } from '../src/follow.js'
 
 const COMMIT = 'a'.repeat(40)
 
@@ -1001,6 +1001,46 @@ test('checkAll fails a whole plugin whose files outside its skills changed at th
   const problems = await checkAll({ root, resolveTag: network.resolveTag, download: changed.download })
   assert.deepEqual(problems.map(problem => problem.plugin), ['outside'])
   assert.match(problems[0].why, /checksum/)
+})
+
+// outside and multi, both whole and each sound by itself; `command` is multi's, and outside's is `tool`.
+function multiFiles(command = 'tool') {
+  const { 'bin/tool': run, 'skills/a/SKILL.md': skill, ...rest } = wholeFiles(MANIFESTS('multi'))
+  return { ...rest, [`bin/${command}`]: run, 'skills/m/SKILL.md': SKILL('m') }
+}
+
+async function twoWhole(t, outside = wholeFiles(), multi = multiFiles()) {
+  const root = rootWith(t, BOTH_WHOLE
+    .replace('"install": "plugin"}', `"install": "plugin", "commit": "${COMMIT}", "checksum": "${await checksumOfWhole(outside)}"}`)
+    .replace('"agents": ["codex", "pi", "antigravity"]', `"agents": ["codex", "pi", "antigravity"], "commit": "${COMMIT}", "checksum": "${await checksumOfWhole(multi)}"`))
+  const network = networkOf(t, { [`github:o/r@${COMMIT}`]: outside, [`github:o/m@${COMMIT}`]: multi }, { 'github:o/r#v1': COMMIT, 'github:o/m#v2': COMMIT })
+  return { root, resolveTag: network.resolveTag, download: network.download }
+}
+
+test('checkPlugins refuses a command name two plugins have, which checkAll does not ask about', async t => {
+  const checked = await twoWhole(t)
+  assert.deepEqual(await checkAll(checked), [])
+  const problems = await checkPlugins(checked)
+  assert.deepEqual(problems.map(problem => problem.plugin), ['on a device'])
+  assert.match(problems[0].why, /command name tool of plugin multi is taken by plugin outside/)
+})
+
+test('checkPlugins refuses a Codex hooks file a device would not take, naming the plugin and the file', async t => {
+  const problems = await checkPlugins(await twoWhole(t, wholeFiles({ 'hooks/codex.json': '{' }), multiFiles('other')))
+  assert.equal(problems.length, 1, JSON.stringify(problems))
+  assert.match(problems[0].why, /hooks\/codex\.json.*outside|outside.*hooks\/codex\.json/)
+})
+
+test('checkPlugins finds nothing when everything is fine', async t => {
+  assert.deepEqual(await checkPlugins(await twoWhole(t, wholeFiles(), multiFiles('other'))), [])
+})
+
+test('checkPlugins gives only what checkAll finds while it finds something', async t => {
+  const risk = { 'bin/run': { text: `#!/bin/sh\n${DOWNLOAD_RUN}\n`, mode: 0o755 } }
+  const checked = await twoWhole(t, wholeFiles(risk))
+  const found = await checkAll(checked)
+  assert.equal(found.length, 1, JSON.stringify(found))
+  assert.deepEqual(await checkPlugins(checked), found)
 })
 
 test('checkAll fails a whole plugin that cannot be registered, and one whose skill name another plugin has', async t => {

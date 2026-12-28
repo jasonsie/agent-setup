@@ -49,7 +49,7 @@ export function mergeCodexHooks(text, wanted, claimed = {}) {
     const want = Object.hasOwn(wanted, plugin) ? eventsOf(wanted[plugin]) : {}
     const mine = Object.hasOwn(claimed, plugin) ? claimed[plugin] : {}
     if (want === null) {
-      left.push({ plugin, why: 'its hooks/codex.json is not in the shape of a Codex hooks file' })
+      left.push({ plugin, why: `hooks/codex.json of plugin ${plugin} is not in the shape of a Codex hooks file` })
       if (Object.keys(mine).length) next[plugin] = structuredClone(mine)
       continue
     }

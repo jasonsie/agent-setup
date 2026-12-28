@@ -6,10 +6,10 @@ import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node
 import { fileURLToPath } from 'node:url'
 import { keepEarlierClaims } from '../src/agents.js'
 import { apply } from '../src/apply.js'
-import { approve, checkAll, listReleases } from '../src/approve.js'
+import { approve, listReleases } from '../src/approve.js'
 import { alteredPlugins, build, fetchBundle, pluginTags, readBuild, readUnpacked } from '../src/bundle.js'
 import { ConfigError, loadDefault } from '../src/config.js'
-import { unseenReleases } from '../src/follow.js'
+import { checkPlugins, unseenReleases } from '../src/follow.js'
 import { copyName, freeName, installSelf, linkOnOurPaths, paths, readState, removeSelf, saveState, stamp } from '../src/install.js'
 import { plan } from '../src/plan.js'
 import { keepEarlierPluginClaims } from '../src/plugins.js'
@@ -206,7 +206,7 @@ async function plugin([subcommand, name]) {
     return 0
   }
   if (subcommand === 'check' && !name) {
-    const problems = await checkAll({ root })
+    const problems = await checkPlugins({ root })
     for (const { plugin: who, why } of problems) complain(`${who}: ${why}`)
     if (problems.length === 0) say('plugins ok')
     return problems.length === 0 ? 0 : 1

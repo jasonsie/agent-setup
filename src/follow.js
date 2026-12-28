@@ -1,8 +1,8 @@
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fetchedManifests, fetchPlugin, refuseClash, unmetDependencies } from './approve.js'
-import { follows, isWhole } from './config.js'
+import { checkAll, fetchedManifests, fetchPlugin, refuseClash, unmetDependencies } from './approve.js'
+import { follows, isWhole, loadDefault } from './config.js'
 import { plan } from './plan.js'
 import { isNewer, shownVersion } from './releases.js'
 import { scan } from './scan.js'
@@ -17,6 +17,14 @@ function leftOnDevice(root, plugins) {
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
+}
+
+// What stops the merge: what `checkAll` finds or, once every plugin is fetched and sound by itself, what a device would
+// refuse of config.json's versions together.
+export async function checkPlugins({ root, ...network }) {
+  const problems = await checkAll({ root, ...network })
+  if (problems.length > 0) return problems
+  return leftOnDevice(root, loadDefault(root).plugins).map((why) => ({ plugin: 'on a device', why }))
 }
 
 // The build writes a release's descriptions into the which-skill table, each on one line, so a command wrapped in the

@@ -96,18 +96,18 @@ test('whyHold holds a command named like an agent\'s or this tool\'s', () => {
 
 // The two files are in different folders, so this does not depend on the disk's own case rules.
 test('whyHold holds a command that differs only in case from another plugin\'s', () => {
-  assert.deepEqual(why(fetched({ bins: { outside: ['Tool'], multi: ['tool'] } })), ['command name tool is taken by plugin outside'])
+  assert.deepEqual(why(fetched({ bins: { outside: ['Tool'], multi: ['tool'] } })), ['command name tool of plugin multi is taken by plugin outside'])
 })
 
 test('whyHold holds two commands of one release that differ only in case', t => {
   const root = fetched({ bins: { outside: ['Tool', 'tool'] } })
   if (readdirSync(join(root, 'plugins/outside/bin')).length === 1) return t.skip('this disk ignores case')
-  assert.deepEqual(why(root), ['command name tool is taken by plugin outside'])
+  assert.deepEqual(why(root), ['command name tool of plugin outside is taken by plugin outside'])
 })
 
 test('whyHold holds a Codex hooks file the device would not take', () => {
   for (const text of ['{', '[]']) {
-    onlyOne(why(fetched({ outside: { ...OUTSIDE, 'hooks/codex.json': text } })), /hooks\/codex\.json/)
+    onlyOne(why(fetched({ outside: { ...OUTSIDE, 'hooks/codex.json': text } })), /hooks\/codex\.json of plugin outside /)
   }
 })
 
