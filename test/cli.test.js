@@ -131,6 +131,29 @@ test('build leaves .DS_Store files and __pycache__ folders of your own plugins o
   assert.ok(existsSync(join(folder, 'plugins/house-style/scripts/run.sh')))
 })
 
+test('build takes the last release\'s bundle folder, and refuses a flag it does not know or one with no value', () => {
+  const source = makeSource()
+  const folder = tempFolder('built')
+  const last = tempFolder('last')
+  writeFileSync(join(last, 'build.json'), JSON.stringify({ version: '0.9.0', plugins: {} }))
+  const run = (...words) => agentSetup(makeDevice(), ['build', ...words], { tool: join(source, 'bin/agent-setup.js') })
+  const out = join(folder, 'agent-setup.tgz')
+  const built = run('1.0.0', '--out', out, '--last', last)
+  assert.equal(built.code, 0, built.both)
+  assert.ok(existsSync(out))
+  const empty = run('1.0.0', '--out', join(folder, 'none.tgz'), '--last', tempFolder('empty'))
+  assert.equal(empty.code, 1, empty.both)
+  assert.match(empty.err, /is not an unpacked bundle/)
+  const other = join(folder, 'no-version.tgz')
+  assert.equal(run('--out', other).code, 0)
+  assert.ok(existsSync(other))
+  for (const words of [['--nope', 'x'], ['1.0.0', '--last'], ['--out', '--last', last], ['1.0.0', '2.0.0']]) {
+    const refused = run(...words)
+    assert.equal(refused.code, 1, words.join(' '))
+    assert.match(refused.err, /usage: agent-setup build \[version\] \[--out file\] \[--last folder\]/)
+  }
+})
+
 test('a plugin script with its run bit set still has it on the device', async () => {
   const { device } = await installed()
   const script = join(device.home, '.claude/skills/house-style/scripts/run.sh')

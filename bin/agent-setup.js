@@ -201,13 +201,27 @@ async function plugin([subcommand, name]) {
   return 1
 }
 
-async function buildBundle([version = manifest.version, flag, out = 'agent-setup.tgz']) {
-  if (flag !== undefined && flag !== '--out') {
-    complain('usage: agent-setup build [version] [--out file]')
+// `build [version] [--out file] [--last folder]`, or null when the words are not that.
+function buildWords(words) {
+  const flags = { '--out': 'agent-setup.tgz', '--last': undefined }
+  const rest = [...words]
+  const version = rest[0]?.startsWith('--') === false ? rest.shift() : manifest.version
+  while (rest.length > 0) {
+    const [flag, value] = rest.splice(0, 2)
+    if (!Object.hasOwn(flags, flag) || value === undefined || value.startsWith('--')) return null
+    flags[flag] = value
+  }
+  return { version, out: flags['--out'], last: flags['--last'] }
+}
+
+async function buildBundle(words) {
+  const asked = buildWords(words)
+  if (!asked) {
+    complain('usage: agent-setup build [version] [--out file] [--last folder]')
     return 1
   }
-  await build({ root, version, out })
-  say(`built ${resolve(out)}`)
+  await build({ root, ...asked, print: say })
+  say(`built ${resolve(asked.out)}`)
   return 0
 }
 
