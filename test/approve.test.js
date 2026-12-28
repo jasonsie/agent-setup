@@ -513,6 +513,7 @@ test('build refuses an outside plugin whose fetched files differ from the approv
 
 // ---- build takes the newest release of a following plugin
 
+const COMMIT_0 = 'e'.repeat(40)
 const COMMIT_3 = 'd'.repeat(40)
 const RELEASE = word => ({ 'skills/a/SKILL.md': `${SKILL('a')}${word}\n` })
 const FLAGGED = word => ({ 'skills/a/SKILL.md': `${SKILL('a')}${word}\n${RISKY}\n` })
@@ -531,14 +532,47 @@ function lastFolder(t, info) {
 const lastAt = (t, version) => lastFolder(t,
   { version: '0.9.0', plugins: {}, followed: { outside: { tag: tagged(version), commit: COMMIT_2 } } })
 
+// Following plugins of one default, in the order given, each approved at 1.0.0. A release is the skills it has beside
+// the one of its plugin's name; `flagged` names releases as name@version; `shipped` is what the last bundle followed.
+const commitAt = (name, version) => createHash('sha1').update(`${name}@${version}`).digest('hex')
+const releaseAt = (name, version) => ({ tag: `${name}--v${version}`, commit: commitAt(name, version) })
+async function several(t, releases, { flagged = [], shipped } = {}) {
+  const plugins = {}
+  const repos = {}
+  const tags = {}
+  for (const [name, versions] of Object.entries(releases)) {
+    for (const [version, skills] of Object.entries(versions)) {
+      const files = Object.fromEntries([name, ...skills].map(skill => [`skills/${skill}/SKILL.md`, SKILL(skill)]))
+      if (flagged.includes(`${name}@${version}`)) files[`skills/${name}/SKILL.md`] += `${RISKY}\n`
+      repos[`github:o/${name}@${commitAt(name, version)}`] = files
+      tags[`github:o/${name}#${name}--v${version}`] = commitAt(name, version)
+    }
+    const fallback = repos[`github:o/${name}@${commitAt(name, '1.0.0')}`]
+    plugins[name] = { source: `github:o/${name}`, ...releaseAt(name, '1.0.0'), checksum: await checksumOf(fallback), follow: 'latest' }
+  }
+  const root = rootWith(t, JSON.stringify({ plugins }), {})
+  writeFileSync(join(root, 'package.json'), '{"name": "agent-setup", "version": "0.0.0"}\n')
+  const network = networkOf(t, repos, tags)
+  const last = shipped && lastFolder(t, {
+    version: '0.9.0', plugins: {},
+    followed: Object.fromEntries(Object.entries(shipped).map(([name, version]) => [name, releaseAt(name, version)])),
+  })
+  const out = join(tempFolder(t), 'agent-setup.tgz')
+  await build({ root, version: '1.0.0', out, last, ...network })
+  const folder = tempFolder(t)
+  execFileSync('tar', ['-xzf', out, '-C', folder])
+  return { followed: JSON.parse(readFileSync(join(folder, 'package/build.json'), 'utf8')).followed, printed: network.printed }
+}
+const heldAt = (name, version, held) => ({ ...releaseAt(name, version), held: releaseAt(name, held) })
+
 // A default with `outside` following and approved at 1.0.0, and its releases on the fake network; a release given as
 // null has no tag.
-async function following(t, { one = RELEASE('one'), two = RELEASE('two'), three = RELEASE('three'), approved = one, accepted = {}, config = FOLLOWING, sum = checksumOf } = {}) {
+async function following(t, { zero, one = RELEASE('one'), two = RELEASE('two'), three = RELEASE('three'), approved = one, accepted = {}, config = FOLLOWING, sum = checksumOf } = {}) {
   const root = rootWith(t, config
     .replace(/("tag": "outside--v1\.0\.0"[^}]*)\}/, `$1, "commit": "${COMMIT}", "checksum": "${await sum(approved)}", "accepted": ${JSON.stringify(accepted)}}`)
     .replace('"agents": ["codex", "pi", "antigravity"]', `"agents": ["codex", "pi", "antigravity"], "commit": "${COMMIT}", "checksum": "${CHECKSUMS.m}"`))
   writeFileSync(join(root, 'package.json'), '{"name": "agent-setup", "version": "0.0.0"}\n')
-  const releases = [['1.0.0', COMMIT, one], ['1.1.0', COMMIT_2, two], ['1.2.0', COMMIT_3, three]].filter(([, , files]) => files)
+  const releases = [['0.9.0', COMMIT_0, zero], ['1.0.0', COMMIT, one], ['1.1.0', COMMIT_2, two], ['1.2.0', COMMIT_3, three]].filter(([, , files]) => files)
   const network = networkOf(t,
     Object.fromEntries([...releases.map(([, commit, files]) => [`github:o/r@${commit}`, files]), [`github:o/m@${COMMIT}`, cleanRepo]]),
     Object.fromEntries(releases.map(([version, commit]) => [`github:o/r#${tagged(version)}`, commit])))
@@ -654,9 +688,16 @@ test('build still compares the config version with its approved checksum', async
 })
 
 test('build stops rather than take a device back to an older version', async t => {
-  await refusedBuild(t, { two: FLAGGED('two'), three: null }, { last: lastAt(t, '1.1.0') }, {
+  const made = await refusedBuild(t, { two: FLAGGED('two'), three: null }, { last: lastAt(t, '1.1.0') }, {
     message: 'plugin outside would go back from 1.1.0 to 1.0.0 on every device, so nothing is built. In the agent-setup repo: node bin/agent-setup.js plugin approve outside',
   })
+  assert.match(made.network.printed[0], /^outside 1\.1\.0 is held back: no reason yet for /)
+})
+
+test('build tries no release older than config.json\'s when the newer ones are held', async t => {
+  const result = await built(t, { zero: RELEASE('zero'), two: FLAGGED('two'), three: FLAGGED('three') })
+  assert.deepEqual(result.info.followed, followedAt('1.0.0', COMMIT, HELD_1_2))
+  assert.ok(!result.asked.includes(COMMIT_0), result.asked.join(' '))
 })
 
 test('build goes back from a release whose tag is gone', async t => {
@@ -682,6 +723,44 @@ test('build lists no releases for a plugin that does not follow them', async t =
   assert.deepEqual(result.info.followed, {})
   assert.deepEqual(result.asked, [COMMIT])
   assert.deepEqual(result.printed, [])
+})
+
+test('build holds the newcomer to a clash, not the plugin devices have', async t => {
+  const { followed, printed } = await several(t, {
+    one: { '1.0.0': [], '1.1.0': ['x'] },
+    two: { '1.0.0': [], '1.1.0': ['x'] },
+  }, { shipped: { two: '1.1.0' } })
+  assert.deepEqual(followed, { one: heldAt('one', '1.0.0', '1.1.0'), two: releaseAt('two', '1.1.0') })
+  assert.equal(printed[0], 'one 1.1.0 is held back: skill name "x" is already taken by plugin "two"')
+})
+
+test('build ships a skill that moves, though another release is held', async t => {
+  const { followed } = await several(t, {
+    one: { '1.0.0': [], '1.1.0': ['x'] },
+    two: { '1.0.0': ['x'], '1.1.0': [] },
+    three: { '1.0.0': [], '1.1.0': [] },
+  }, { flagged: ['three@1.1.0'] })
+  assert.deepEqual(followed,
+    { one: releaseAt('one', '1.1.0'), two: releaseAt('two', '1.1.0'), three: heldAt('three', '1.0.0', '1.1.0') })
+})
+
+test('build puts in what devices have together', async t => {
+  const { followed } = await several(t, {
+    one: { '1.0.0': [], '1.1.0': ['x'] },
+    two: { '1.0.0': [], '1.1.0': ['x'] },
+    three: { '1.0.0': ['x'], '1.1.0': [] },
+  }, { shipped: { two: '1.1.0', three: '1.1.0' } })
+  assert.deepEqual(followed,
+    { one: heldAt('one', '1.0.0', '1.1.0'), two: releaseAt('two', '1.1.0'), three: releaseAt('three', '1.1.0') })
+})
+
+test('build ships two releases that need each other together', async t => {
+  const { followed, printed } = await several(t, {
+    one: { '1.0.0': ['x'], '1.1.0': ['y'] },
+    two: { '1.0.0': ['y'], '1.1.0': ['x'] },
+  })
+  assert.deepEqual(followed, { one: releaseAt('one', '1.1.0'), two: releaseAt('two', '1.1.0') })
+  assert.ok(!printed.some(line => line.includes('held back')), printed.join('\n'))
 })
 
 test('checkAll fails on a finding with no reason, blank or spaces', async t => {

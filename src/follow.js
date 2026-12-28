@@ -57,24 +57,30 @@ export function whyHold({ root, name, plugins }) {
 // The build log is public, and a line break from a plugin's file name could start a line GitHub runs as a command.
 const oneLine = (text) => text.replace(/\s+/g, ' ')
 
-// Puts the release in place of what is staged and returns why it cannot stay there; when it cannot, what was staged
-// is back.
-async function swapIn({ folder, name, plugins, commit, bytes, aside }) {
-  const into = join(folder, 'plugins', name)
-  const old = join(aside, name)
-  const { source } = plugins[name]
-  renameSync(into, old)
+// Puts these releases, a map from plugin name to release, in place of what is staged, all together, and returns why
+// they cannot stay there; when they cannot, what was staged is back.
+async function swapIn({ folder, plugins, releases, download, aside }) {
+  const swaps = []
+  for (const [name, { commit }] of releases) {
+    const { source } = plugins[name]
+    // Outside any catch: a network failure stops the build, and never counts against a release.
+    const bytes = await download({ source, commit })
+    const from = { source, commit, download: async () => bytes, whole: isWhole(plugins[name]) }
+    swaps.push({ name, from, into: join(folder, 'plugins', name), old: join(aside, name) })
+  }
+  for (const { into, old } of swaps) renameSync(into, old)
   let reasons
   try {
-    await fetchPlugin({ source, commit, into, download: async () => bytes, whole: isWhole(plugins[name]) })
-    reasons = whyHold({ root: folder, name, plugins })
+    for (const { from, into } of swaps) await fetchPlugin({ ...from, into })
+    reasons = swaps.flatMap(({ name }) => whyHold({ root: folder, name, plugins }))
   } catch (error) {
     reasons = [error.message]
   }
-  if (reasons.length === 0) rmSync(old, { recursive: true, force: true })
-  else {
-    rmSync(into, { recursive: true, force: true })
-    renameSync(old, into)
+  for (const { into, old } of swaps) {
+    if (reasons.length > 0) {
+      rmSync(into, { recursive: true, force: true })
+      renameSync(old, into)
+    } else rmSync(old, { recursive: true, force: true })
   }
   return reasons
 }
@@ -82,38 +88,64 @@ async function swapIn({ folder, name, plugins, commit, bytes, aside }) {
 // Swaps each following plugin staged in `folder` for its newest release that needs nobody. `last` is the last
 // release's build.json: devices have its versions, so going back from one that is still tagged stops the build.
 export async function takeNewest({ folder, plugins, last, list, download, print }) {
-  const followed = {}
-  const shipped = []
+  const following = []
+  for (const [name, { source, tag, commit }] of Object.entries(plugins).filter(([, entry]) => follows(entry))) {
+    const newer = (await list({ source, name })).filter((release) => isNewer(name, release.tag, tag))
+    const had = newer.find((release) => release.tag === last?.followed?.[name]?.tag)
+    following.push({ name, tag, newer, had, taken: { tag, commit }, reasons: new Map() })
+  }
+  // A release may be tried more than once.
+  const downloads = new Map()
+  const downloadOnce = async ({ source, commit }) => {
+    const key = `${source}@${commit}`
+    if (!downloads.has(key)) downloads.set(key, await download({ source, commit }))
+    return downloads.get(key)
+  }
   // Beside `folder`, not in it, so it is never part of the bundle.
   const aside = mkdtempSync(join(dirname(folder), 'aside-'))
+  const take = async (releases) => {
+    const reasons = await swapIn({ folder, plugins, releases, download: downloadOnce, aside })
+    if (reasons.length === 0) for (const one of following) one.taken = releases.get(one.name) ?? one.taken
+    return reasons
+  }
+  const pick = (choose) => new Map(following.map((one) => [one.name, choose(one)]).filter(([, release]) => release))
+  const ahead = ({ name, newer, taken }) => newer.filter((release) => isNewer(name, release.tag, taken.tag))
   try {
-    for (const [name, plugin] of Object.entries(plugins).filter(([, entry]) => follows(entry))) {
-      const { source, tag } = plugin
-      const releases = await list({ source, name })
-      const newer = releases.filter((release) => isNewer(name, release.tag, tag))
-      let taken = { tag, commit: plugin.commit }
-      for (const release of newer) {
-        // Outside any catch: a network failure stops the build, and never counts against the release.
-        const bytes = await download({ source, commit: release.commit })
-        const reasons = await swapIn({ folder, name, plugins, commit: release.commit, bytes, aside })
-        if (reasons.length === 0) {
-          taken = { tag: release.tag, commit: release.commit }
-          break
+    // A release has to fit what ships beside it, and config.json's versions may be months old. So all the newest go in
+    // together first, as two may need each other. When one is held, what devices have goes in instead, together too.
+    const together = await take(pick(({ newer }) => newer[0]))
+    if (together.length > 0) await take(pick(({ had }) => had))
+    // From there one at a time, round after round until nothing moves: one plugin's move can make room for another's.
+    let moved
+    do {
+      moved = false
+      for (const one of following) {
+        for (const release of ahead(one)) {
+          const reasons = await take(new Map([[one.name, release]]))
+          one.reasons.set(release.tag, reasons)
+          if (reasons.length === 0) {
+            moved = true
+            break
+          }
         }
-        print(oneLine(`${name} ${shownVersion(name, release.tag)} is held back: ${reasons.join('; ')}`))
       }
-      const had = last?.followed?.[name]?.tag
-      if (isNewer(name, had, taken.tag) && releases.some((release) => release.tag === had)) {
-        throw new Error(`plugin ${name} would go back from ${shownVersion(name, had)} to ${shownVersion(name, taken.tag)} on every device, so nothing is built. In the agent-setup repo: node bin/agent-setup.js plugin approve ${name}`)
-      }
-      if (newer.length > 0 && newer[0].tag !== taken.tag) taken.held = { tag: newer[0].tag, commit: newer[0].commit }
-      followed[name] = taken
-      shipped.push(`${name} ${shownVersion(name, taken.tag)} (config.json has ${shownVersion(name, tag)})`)
-    }
+    } while (moved)
   } finally {
     rmSync(aside, { recursive: true, force: true })
   }
-  for (const line of shipped) print(line)
+  const followed = {}
+  for (const one of following) {
+    const { name, taken, reasons } = one
+    const held = ahead(one)
+    for (const { tag } of held) print(oneLine(`${name} ${shownVersion(name, tag)} is held back: ${reasons.get(tag).join('; ')}`))
+    followed[name] = { ...taken, ...(held.length > 0 && { held: held[0] }) }
+  }
+  for (const { name, had, taken } of following) {
+    if (had && isNewer(name, had.tag, taken.tag)) {
+      throw new Error(`plugin ${name} would go back from ${shownVersion(name, had.tag)} to ${shownVersion(name, taken.tag)} on every device, so nothing is built. In the agent-setup repo: node bin/agent-setup.js plugin approve ${name}`)
+    }
+  }
+  for (const { name, tag, taken } of following) print(`${name} ${shownVersion(name, taken.tag)} (config.json has ${shownVersion(name, tag)})`)
   return followed
 }
 
