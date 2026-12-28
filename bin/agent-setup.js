@@ -131,8 +131,11 @@ async function setUp(words, { filesOnly = false } = {}) {
       if (had[name] && tag && had[name] !== tag) say(`plugin ${name}: ${shownVersion(name, had[name])} → ${shownVersion(name, tag)}`)
     }
   }
-  for (const [name, { held }] of Object.entries(built.followed ?? {})) {
-    if (held) say(`plugin ${name}: ${shownVersion(name, held.tag)} is held back until you approve it. In the agent-setup repo: node bin/agent-setup.js plugin approve ${name}`)
+  // Only this runs the newest bundle: an older one could ask for an approval already given.
+  if (command === 'update' && version === undefined) {
+    for (const [name, { held }] of Object.entries(built.followed ?? {})) {
+      if (held) say(`plugin ${name}: ${shownVersion(name, held.tag)} is held back until you approve it. In the agent-setup repo: node bin/agent-setup.js plugin approve ${name}`)
+    }
   }
   const anything = result.changes.length > 0 || result.left.length > 0
   if (command === 'check') {

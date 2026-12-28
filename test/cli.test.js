@@ -668,7 +668,7 @@ test('with an agent missing, a run names it and check exits 0', async () => {
 
 const VERSION_LINE = /^plugin flow: .* → /m
 
-test('update names a plugin\'s version change; a first run, a plain run and a bundle with no followed name none', async () => {
+test('update names a plugin\'s version change, back to an older one too; a first run, a plain run and a check do not', async () => {
   const device = withAgents(makeDevice(), fakeAgents())
   const old = unpack(await wholeBundle('tool v1', '1.0.0', 'flow--v1.0.0'))
   const first = agentSetup(device, [], { tool: join(old, 'bin/agent-setup.js') })
@@ -680,15 +680,19 @@ test('update names a plugin\'s version change; a first run, a plain run and a bu
   const plain = agentSetup(device, [])
   assert.equal(plain.code, 0, plain.both)
   assert.doesNotMatch(plain.both, VERSION_LINE)
+  const check = agentSetup(device, ['check'], { tool: join(old, 'bin/agent-setup.js') })
+  assert.equal(check.code, 1, check.both)
+  assert.doesNotMatch(check.both, VERSION_LINE)
   const file = join(old, 'build.json')
   const { followed, ...built } = JSON.parse(readFileSync(file, 'utf8'))
   writeFileSync(file, JSON.stringify(built))
   const back = agentSetup(device, ['update'], { tool: join(old, 'bin/agent-setup.js'), fetched: true })
   assert.equal(back.code, 0, back.both)
+  assert.ok(back.out.split('\n').includes('plugin flow: 1.1.0 → 1.0.0'), back.both)
   assert.equal(runTool(device), 'tool v1')
 })
 
-test('update and check name a held back release, and still exit 0', async () => {
+test('only an update with no version asked names a held back release, and it still exits 0', async () => {
   const { download, plugins } = await wholePlugin('tool v1', 'flow--v1.1.0')
   plugins.flow.follow = 'latest'
   const flagged = await wholePlugin('git commit --no-verify')
@@ -702,10 +706,13 @@ test('update and check name a held back release, and still exit 0', async () => 
   const before = unpack(await wholeBundle('tool v1', '1.0.0', 'flow--v1.1.0'))
   assert.equal(agentSetup(device, [], { tool: join(before, 'bin/agent-setup.js') }).code, 0)
   const held = 'plugin flow: 1.2.0 is held back until you approve it. In the agent-setup repo: node bin/agent-setup.js plugin approve flow'
-  for (const words of [['update'], ['check']]) {
-    const result = agentSetup(device, words, { bundle })
-    assert.equal(result.code, 0, result.both)
-    assert.ok(result.out.split('\n').includes(held), result.both)
-    assert.doesNotMatch(result.both, VERSION_LINE)
+  const update = agentSetup(device, ['update'], { bundle })
+  assert.equal(update.code, 0, update.both)
+  assert.ok(update.out.split('\n').includes(held), update.both)
+  assert.doesNotMatch(update.both, VERSION_LINE)
+  for (const words of [['check'], ['update', 'v1.1.0']]) {
+    const quiet = agentSetup(device, words, { bundle })
+    assert.equal(quiet.code, 0, quiet.both)
+    assert.doesNotMatch(quiet.both, /held back/, words.join(' '))
   }
 })
