@@ -780,6 +780,57 @@ test('build ships two releases that need each other together', async t => {
   assert.ok(!printed.some(line => line.includes('held back')), printed.join('\n'))
 })
 
+test('build falls to the release before one taken back, while another release is held', async t => {
+  const { followed } = await several(t, {
+    one: { '1.0.0': [], '1.1.0': ['y'] },
+    two: { '1.0.0': ['x'], '1.1.0': ['y'] },
+    three: { '1.0.0': [], '1.1.0': ['x'] },
+  }, { shipped: { one: '1.0.0', two: '1.2.0', three: '1.1.0' } })
+  assert.deepEqual(followed,
+    { one: heldAt('one', '1.0.0', '1.1.0'), two: releaseAt('two', '1.1.0'), three: releaseAt('three', '1.1.0') })
+})
+
+test('build walks back past a held release left by a take-back, so nothing goes back', async t => {
+  const { followed } = await several(t, {
+    one: { '1.0.0': [], '1.1.0': ['y'] },
+    two: { '1.0.0': ['x'], '1.1.0': ['y'], '1.3.0': [] },
+    three: { '1.0.0': [], '1.1.0': ['x'] },
+  }, { flagged: ['two@1.3.0'], shipped: { one: '1.0.0', two: '1.2.0', three: '1.1.0' } })
+  assert.deepEqual(followed, {
+    one: heldAt('one', '1.0.0', '1.1.0'), two: heldAt('two', '1.1.0', '1.3.0'), three: releaseAt('three', '1.1.0'),
+  })
+})
+
+test('build ships a sound release made after one was taken back, and nothing goes back', async t => {
+  const { followed } = await several(t, {
+    one: { '1.0.0': [], '1.1.0': ['x'] },
+    two: { '1.0.0': [], '1.1.0': ['x'] },
+    three: { '1.0.0': ['x'], '1.1.1': [] },
+  }, { shipped: { one: '1.0.0', two: '1.1.0', three: '1.1.0' } })
+  assert.deepEqual(followed,
+    { one: heldAt('one', '1.0.0', '1.1.0'), two: releaseAt('two', '1.1.0'), three: releaseAt('three', '1.1.1') })
+})
+
+test('build puts in what devices have together when the newest left after a take-back is held', async t => {
+  const { followed } = await several(t, {
+    one: { '1.0.0': ['x'], '1.1.0': ['y'] },
+    two: { '1.0.0': ['y'], '1.1.0': ['x'] },
+    three: { '1.0.0': [], '1.1.0': [] },
+  }, { flagged: ['three@1.1.0'], shipped: { one: '1.1.0', two: '1.1.0', three: '1.2.0' } })
+  assert.deepEqual(followed,
+    { one: releaseAt('one', '1.1.0'), two: releaseAt('two', '1.1.0'), three: heldAt('three', '1.0.0', '1.1.0') })
+})
+
+test('build stops walking back at the first releases that fit', async t => {
+  const { followed } = await several(t, {
+    one: { '1.0.0': ['x'], '1.0.5': ['x'], '1.1.0': ['y'] },
+    two: { '1.0.0': ['y'], '1.0.5': ['y'], '1.1.0': ['x'] },
+    three: { '1.0.0': [], '1.1.0': [] },
+  }, { flagged: ['three@1.1.0'], shipped: { one: '1.2.0', two: '1.2.0' } })
+  assert.deepEqual(followed,
+    { one: releaseAt('one', '1.1.0'), two: releaseAt('two', '1.1.0'), three: heldAt('three', '1.0.0', '1.1.0') })
+})
+
 test('checkAll fails on a finding with no reason, blank or spaces', async t => {
   for (const reason of ['', '  ']) {
     const problems = await checking(t, approvedConfig({ [IDS.r]: reason }))

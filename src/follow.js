@@ -100,8 +100,10 @@ export async function takeNewest({ folder, plugins, last, list, download, print 
   const following = []
   for (const [name, { source, tag, commit }] of Object.entries(plugins).filter(([, entry]) => follows(entry))) {
     const newer = (await list({ source, name })).filter((release) => isNewer(name, release.tag, tag))
-    const had = newer.find((release) => release.tag === last?.followed?.[name]?.tag)
-    following.push({ name, tag, newer, had, taken: { tag, commit }, reasons: new Map() })
+    const shipped = last?.followed?.[name]?.tag
+    const had = newer.find((release) => release.tag === shipped)
+    const pulled = !had && isNewer(name, shipped, tag)
+    following.push({ name, tag, newer, had, pulled, taken: { tag, commit }, reasons: new Map() })
   }
   // A release may be tried more than once.
   const downloads = new Map()
@@ -123,7 +125,15 @@ export async function takeNewest({ folder, plugins, last, list, download, print 
     // A release has to fit what ships beside it, and config.json's versions may be months old. So all the newest go in
     // together first, as two may need each other. When one is held, what devices have goes in instead, together too.
     const together = await take(pick(({ newer }) => newer[0]))
-    if (together.length > 0) await take(pick(({ had }) => had))
+    if (together.length > 0) {
+      // A shipped release whose tag is gone gives way to the newest one left that fits, not straight to config.json's.
+      // Past its oldest, `pick` leaves the plugin out, so the last turn has config.json's version of it.
+      const furthest = Math.max(0, ...following.filter(({ pulled }) => pulled).map(({ newer }) => newer.length))
+      for (let back = 0; back <= furthest; back++) {
+        const reasons = await take(pick(({ had, pulled, newer }) => (pulled ? newer[back] : had)))
+        if (reasons.length === 0) break
+      }
+    }
     // From there one at a time, round after round until nothing moves: one plugin's move can make room for another's.
     let moved
     do {
