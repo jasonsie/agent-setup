@@ -43,13 +43,37 @@ Antigravity 1.6.0 and Pi 1.7.0. The hook facts were checked with Codex 0.172 and
 3. **Release**: bump `version` in `.claude-plugin/plugin.json` (and in `package.json`, the same
    number, when the repo has one), merge, then run `claude plugin tag --push` from the plugin folder.
    Then take the path that the plugin's entry in agent-setup's `config/config.json` calls for.
-   - It has `"follow": "latest"`: run `gh workflow run follow.yml --repo jasonsie/agent-setup`. Wait
-     until `gh release view --repo jasonsie/agent-setup --json body --jq .body` names the new tag; a
-     build takes 1 to 7 minutes. Then run `agent-setup update`. If the tag is held back, run
-     `node bin/agent-setup.js plugin approve <name>` on a branch of the agent-setup checkout; the
-     owner types a reason for each finding. Open the PR; after the merge, wait until that body no
-     longer marks the tag held back, then run `agent-setup update`. Done when the body names the
-     new tag, not as held back, and `agent-setup update` has run since.
+   - It has `"follow": "latest"`:
+     1. Run `gh workflow run follow.yml --repo jasonsie/agent-setup`. It prints a run URL;
+        the number at its end is the follow id. Run
+        `gh run watch <follow id> --repo jasonsie/agent-setup --exit-status`. It ends with the build,
+        after 1 to 7 minutes.
+     2. It failed: `gh run view <follow id> --repo jasonsie/agent-setup --log` prints the URL of
+        the ci run it started; the number at its end is the ci id. If
+        `gh run view <ci id> --repo jasonsie/agent-setup --json conclusion --jq .conclusion` says
+        `cancelled`, a newer ci run on `main` replaced it, as happens when plugins are tagged one
+        after the other. Take that run's id from
+        `gh run list --repo jasonsie/agent-setup --workflow ci.yml --branch main --limit 1 --json databaseId`,
+        watch it as in 1, and go on to 3 when it passes. For any other failure, or a log with no ci
+        run URL, show the owner the output of
+        `gh run view <failed id> --repo jasonsie/agent-setup --log-failed` and stop.
+     3. It passed: run `gh release view --repo jasonsie/agent-setup --json body --jq .body`.
+        It names the new tag, not as held back: run `agent-setup update`, and the release is done.
+        It names the tag nowhere: tell the owner and stop.
+     4. It marks the new tag held back: the log of the ci run that built it says why. Get that run's
+        id with
+        `gh run list --repo jasonsie/agent-setup --workflow ci.yml --branch main --status success --limit 1 --json databaseId`,
+        then run `gh run view <that id> --repo jasonsie/agent-setup --log | grep 'is held back'`.
+        If every reason for the new version reads `no reason yet for <rule> <file>:<line>`, run
+        `node bin/agent-setup.js plugin approve <name>` on a branch of the agent-setup checkout; the
+        owner types each reason. Open the PR and ask the owner to merge it. Go on only once
+        `gh pr view <number> --repo jasonsie/agent-setup --json mergeCommit --jq .mergeCommit.oid`
+        prints a commit. Then
+        `gh run list --repo jasonsie/agent-setup --workflow ci.yml --commit <commit> --json databaseId`
+        gives the id of the ci run that builds it; an empty list means GitHub has not made the run
+        yet, so run the command again after a few seconds. Watch that run as in 1, handle a failure
+        as in 2, then go to 3. For any other reason, `approve` cannot help: fix the plugin and
+        release it again.
    - It does not: in the agent-setup checkout, on a branch, set the entry's `tag` to the new one
      (add `"install": "plugin"` when it brings more than skills) and run
      `node bin/agent-setup.js plugin approve <name>`. It resolves the tag to a commit, scans the
@@ -63,8 +87,7 @@ Antigravity 1.6.0 and Pi 1.7.0. The hook facts were checked with Codex 0.172 and
 - **Release tags** are `<name>--v<version>`, made by `claude plugin tag --push`, which checks
   that `plugin.json` and the marketplace entry agree, needs a clean tree and refuses an existing
   tag. Every CLI installs that tag. Claude resolves dependency ranges against these
-  tags. agent-setup pins one, or ships the newest when
-  the entry has `"follow": "latest"`.
+  tags. agent-setup pins one, or ships the newest when the entry has `"follow": "latest"`.
 - **One version**, in `.claude-plugin/plugin.json`, repeated in `package.json` when there is one.
   The entry in `.claude-plugin/marketplace.json` points at `./` and leaves `version` out; Claude's
   validator warns when there are two.

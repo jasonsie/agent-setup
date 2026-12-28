@@ -111,32 +111,35 @@ The scan finds patterns: hidden text, secret paths, commands that skip safety an
 "zkfy": {"source": "github:jasonsie/zkfy", "tag": "zkfy--v1.16.0", "follow": "latest", "install": "plugin"}
 ```
 
-`agent-setup update` prints a line like the first one below when it brings a new version. It prints the second when a release is **held back**: the release needs you before it can ship.
+`agent-setup update`, with no version, prints the first line below when it brings a new version. It prints the second when a release is **held back**: it needs you before it can ship.
 
 ```text
 plugin zkfy: 1.16.0 → 1.17.0
 plugin daily-log: 1.2.0 is held back until you approve it. In the agent-setup repo: node bin/agent-setup.js plugin approve daily-log
 ```
 
-With `"follow": "latest"`, CI ships the plugin's newest release: a tag `<name>--vX.Y.Z` in the plugin's repo. Tags with `-rc` are skipped. The `tag` in `config.json` is the fallback version, used when no newer release can ship.
+With `"follow": "latest"`, CI ships the plugin's newest release: a tag `<name>--vX.Y.Z` in the plugin's repo. Tags with `-rc` are skipped. The `tag` in `config.json` is the fallback.
 
-A release is held back when the scan finds a line with no reason, or when it clashes with another plugin. CI then tries the next older release, and the other plugins still ship. If devices would go back to an older version, the build stops and releases nothing.
+A release is held back for one of two reasons, and the build's log says which:
 
-To take a held release, run `node bin/agent-setup.js plugin approve <name>` on a branch. It takes the newest release, and only you type the reasons. Then open the PR and merge, as in [Approve an outside plugin](#approve-an-outside-plugin).
+- The scan has a **finding**, a line it flags, with no reason under `accepted`. On a branch, run `node bin/agent-setup.js plugin approve <name>`, type the reasons, open the PR and merge, as in [Approve an outside plugin](#approve-an-outside-plugin).
+- The release cannot be installed as it is. Its manifest is broken, say, or another plugin already has one of its skill or command names. Release the plugin again: approving does not cure this.
 
-After you tag a release, this starts a build now:
+CI then tries the next older release, and the other plugins still ship. If devices would go back to an older version, the build stops and releases nothing, unless the newer tag was deleted.
+
+After you tag a release, start a build:
 
 ```sh
 gh workflow run follow.yml --repo jasonsie/agent-setup
 ```
 
-Without it, an hourly check starts the build.
+That run ends when the build does, and fails when the build fails. Otherwise an hourly check starts the build. GitHub can skip an hour, and stops the check after 60 days with no activity in the repo.
 
-What you give up: nobody reads these plugins' changes in this repo, hooks and commands included. Any pushed release tag ships if it passes the checks. The scan still runs, but harmful instructions in plain words pass it (see [What the scan cannot catch](#what-the-scan-cannot-catch)). For a plugin that follows, nobody does the reading that would catch them.
+What you give up: nobody reads these plugins' changes in this repo, hooks and commands included. Any pushed release tag ships if it passes the checks. Harmful instructions in plain words pass the scan, and here nobody does the reading that [would catch them](#what-the-scan-cannot-catch).
 
-To stop at a version, remove `follow`, set `tag` to that version and run `plugin approve <name>`. Do all three. If you only remove `follow`, devices go back to the version in `config.json`, which may be older than the one they have.
+To stop at a version, remove `follow`, set `tag` to that version and run `plugin approve <name>`. Do all three: with `follow` removed and nothing else done, devices go back to the version in `config.json`.
 
-Follow only a plugin whose text is yours. A plugin that holds someone else's text, such as a fork, is never followed.
+Never follow a plugin that holds someone else's text, such as a fork.
 
 ## Whole plugins
 
