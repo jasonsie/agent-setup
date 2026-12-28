@@ -62,7 +62,7 @@ export async function build({
     }
     const checksums = Object.fromEntries(Object.keys(plugins).map((name) => [name, treeChecksum(join(folder, 'plugins', name))]))
     writeFileSync(join(folder, 'build.json'), JSON.stringify({ version, plugins: checksums, followed, seen }, null, 2) + '\n')
-    // Devices and cloud/environment.sh read the version taken from the bundle's own config.json.
+    // Devices read the version taken from the bundle's own config.json.
     const config = join(folder, 'config/config.json')
     let text = readFileSync(config, 'utf8')
     for (const [name, { tag, commit }] of Object.entries(followed)) {
