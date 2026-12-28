@@ -1,0 +1,122 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { loadDefault } from '../src/config.js'
+import { whyHold } from '../src/follow.js'
+import { scan } from '../src/scan.js'
+import { put, runnable, tempFolder } from './helpers.js'
+
+const SKILL = name => `---\nname: ${name}\n---\nbody\n`
+const risky = { 'skills/a/SKILL.md': `${SKILL('a')}git commit --no-verify\n` }
+
+const manifests = (name, { market = `${name}-market`, dependencies } = {}) => ({
+  '.claude-plugin/plugin.json': JSON.stringify({ name, version: '1.0.0', dependencies }),
+  '.claude-plugin/marketplace.json': JSON.stringify({ name: market, plugins: [{ name, source: './' }] }),
+})
+const OUTSIDE = { ...manifests('outside'), 'skills/a/SKILL.md': SKILL('a') }
+const MULTI = {
+  ...manifests('multi', { dependencies: ['outside@outside-market'] }),
+  'skills/m/SKILL.md': SKILL('m'),
+}
+
+const MULTI_ALONE = { ...manifests('multi'), 'skills/m/SKILL.md': SKILL('m') }
+
+// Both plugins fetched into a default folder; `bins` lists each plugin's executables.
+function fetched({ outside = OUTSIDE, multi = MULTI, bins = {}, accepted, whole = true } = {}) {
+  const root = tempFolder('follow')
+  const entry = name => ({ source: `github:o/${name}`, tag: 'v1', install: 'plugin' })
+  put(root, {
+    'config/config.json': JSON.stringify({ plugins: { outside: { ...entry('outside'), install: whole ? 'plugin' : undefined, accepted }, multi: entry('multi') } }),
+    'config/dotfiles.json': '{}',
+    'config/rules.md': 'rules\n',
+  })
+  put(join(root, 'plugins/outside'), outside)
+  put(join(root, 'plugins/multi'), multi)
+  for (const [name, commands] of Object.entries(bins)) {
+    for (const command of commands) {
+      const path = join(root, 'plugins', name, 'bin', command)
+      put(root, { [`plugins/${name}/bin/${command}`]: '#!/bin/sh\necho hi\n' })
+      runnable(path)
+    }
+  }
+  return root
+}
+
+const why = root => whyHold({ root, name: 'outside', plugins: loadDefault(root).plugins })
+const onlyOne = (reasons, pattern) => {
+  assert.equal(reasons.length, 1, JSON.stringify(reasons))
+  assert.match(reasons[0], pattern)
+}
+const riskyWith = reason => {
+  const outside = { ...OUTSIDE, ...risky }
+  const [finding] = scan(join(fetched({ outside }), 'plugins/outside'))
+  return fetched({ outside, accepted: reason === undefined ? undefined : { [finding.id]: reason } })
+}
+
+test('whyHold lets a release with nothing flagged ship', () => {
+  assert.deepEqual(why(fetched()), [])
+})
+
+test('whyHold lets a flagged line with a reason ship', () => {
+  assert.deepEqual(why(riskyWith('the skill names the flag to forbid it')), [])
+})
+
+test('whyHold holds a flagged line with no reason or a blank one, and does not quote it', () => {
+  for (const reason of [undefined, '  ']) {
+    assert.deepEqual(why(riskyWith(reason)), ['no reason yet for skips-safety skills/a/SKILL.md:5'])
+  }
+})
+
+test('whyHold holds a skill named like another plugin\'s', () => {
+  onlyOne(why(fetched({ outside: { ...OUTSIDE, 'skills/m/SKILL.md': SKILL('m') } })), /skill name "m".*"multi"/)
+})
+
+test('whyHold holds a release that renames the marketplace another plugin depends on', () => {
+  const root = fetched({ outside: { ...OUTSIDE, ...manifests('outside', { market: 'renamed' }) } })
+  onlyOne(why(root), /^plugin multi cannot be registered: it depends on outside from outside-market/)
+})
+
+test('whyHold holds a release that cannot be registered', () => {
+  onlyOne(why(fetched({ outside: { 'skills/a/SKILL.md': SKILL('a') } })), /^plugin outside cannot be registered/)
+})
+
+test('whyHold holds a command named like an agent\'s or this tool\'s', () => {
+  onlyOne(why(fetched({ bins: { outside: ['claude'] } })), /command named claude, which is an agent's/)
+  onlyOne(why(fetched({ bins: { outside: ['Agent-Setup'] } })), /command named Agent-Setup, which is this tool's own/)
+})
+
+// The two files are in different folders, so this does not depend on the disk's own case rules.
+test('whyHold holds a command that differs only in case from another plugin\'s', () => {
+  assert.deepEqual(why(fetched({ bins: { outside: ['Tool'], multi: ['tool'] } })), ['command name tool is taken by plugin outside'])
+})
+
+test('whyHold holds two commands of one release that differ only in case', t => {
+  const root = fetched({ bins: { outside: ['Tool', 'tool'] } })
+  if (readdirSync(join(root, 'plugins/outside/bin')).length === 1) return t.skip('this disk ignores case')
+  assert.deepEqual(why(root), ['command name tool is taken by plugin outside'])
+})
+
+test('whyHold holds a Codex hooks file the device would not take', () => {
+  for (const text of ['{', '[]']) {
+    onlyOne(why(fetched({ outside: { ...OUTSIDE, 'hooks/codex.json': text } })), /hooks\/codex\.json/)
+  }
+})
+
+test('whyHold holds, and does not throw on, a plain file named bin', () => {
+  onlyOne(why(fetched({ outside: { ...OUTSIDE, bin: 'x' } })), /ENOTDIR/)
+})
+
+test('whyHold holds a skills-only release with a taken skill name or a flagged line', () => {
+  const skillsOnly = outside => why(fetched({ outside, multi: MULTI_ALONE, whole: false }))
+  onlyOne(skillsOnly({ 'm/SKILL.md': SKILL('m') }), /skill name "m".*"multi"/)
+  // Skills only, a plugin keeps each skill's folder at its root.
+  const flagged = { 'a/SKILL.md': risky['skills/a/SKILL.md'] }
+  assert.deepEqual(skillsOnly(flagged), ['no reason yet for skips-safety a/SKILL.md:5'])
+})
+
+test('whyHold looks at no manifest or command of a plugin that is not whole', () => {
+  const outside = { 'a/SKILL.md': SKILL('a') }
+  const root = fetched({ outside, multi: MULTI_ALONE, bins: { outside: ['claude'] }, whole: false })
+  assert.deepEqual(why(root), [])
+})

@@ -445,7 +445,7 @@ function skillNamesOf(root, name, plugin) {
 }
 
 // The manifest names of each whole plugin that is fetched into plugins/ and can be read.
-function fetchedManifests(root, plugins) {
+export function fetchedManifests(root, plugins) {
   const manifests = new Map()
   for (const [name, plugin] of Object.entries(plugins)) {
     if (!isWhole(plugin)) continue
@@ -471,6 +471,28 @@ function namesTakenBy(root, plugins, except) {
     for (const skill of skills) taken.set(skill, name)
   }
   return taken
+}
+
+// Throws what keeps the plugin fetched into plugins/<name>/ from going in beside the others.
+export function refuseClash(root, name, plugins) {
+  const plugin = plugins[name]
+  const folder = join(root, 'plugins', name)
+  if (isWhole(plugin)) {
+    const manifests = fetchedManifests(root, plugins)
+    try {
+      manifests.set(name, pluginManifest(folder, name))
+    } catch (error) {
+      throw new Error(`plugin ${name} cannot be registered: ${error.message}`)
+    }
+    const [unmet] = unmetDependencies(name, manifests, plugins)
+    if (unmet) throw new Error(`plugin ${name} cannot be registered: ${unmet}`)
+    const holder = marketplaceTakenBy(name, manifests)
+    if (holder) throw new Error(`plugin ${name} cannot be registered: its marketplace name ${manifests.get(name).marketplace} is also plugin ${holder}'s`)
+  }
+  const taken = namesTakenBy(root, plugins, name)
+  for (const skill of skillNamesOf(root, name, plugin)) {
+    if (taken.has(skill)) throw new Error(`skill name "${skill}" is already taken by plugin "${taken.get(skill)}"`)
+  }
 }
 
 function changesBetween(oldFolder, newFolder) {
@@ -556,22 +578,7 @@ export async function approve({
     await fetchPlugin({ source: plugin.source, commit, into: folder, download, whole: isWhole(plugin) })
     // The same commit can give other bytes (GitHub's archives apply export-subst), so what is scanned here is pinned.
     checksum = treeChecksum(folder)
-    if (isWhole(plugin)) {
-      const manifests = fetchedManifests(root, plugins)
-      try {
-        manifests.set(name, pluginManifest(folder, name))
-      } catch (error) {
-        throw new Error(`plugin ${name} cannot be registered: ${error.message}`)
-      }
-      const [unmet] = unmetDependencies(name, manifests, plugins)
-      if (unmet) throw new Error(`plugin ${name} cannot be registered: ${unmet}`)
-      const holder = marketplaceTakenBy(name, manifests)
-      if (holder) throw new Error(`plugin ${name} cannot be registered: its marketplace name ${manifests.get(name).marketplace} is also plugin ${holder}'s`)
-    }
-    const taken = namesTakenBy(root, plugins, name)
-    for (const skill of skillNamesOf(root, name, plugin)) {
-      if (taken.has(skill)) throw new Error(`skill name "${skill}" is already taken by plugin "${taken.get(skill)}"`)
-    }
+    refuseClash(root, name, plugins)
   }
   if (tag && tag !== plugin.tag) print(`${name}: ${plugin.tag} → ${tag}`)
   const findings = scan(folder)
