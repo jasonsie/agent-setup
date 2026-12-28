@@ -217,6 +217,14 @@ test('each of your plugins has a SKILL.md named like its folder', () => {
   }
 })
 
+// The forks carry other people's text, so they never ship unread.
+test('only your own plugins follow their releases', () => {
+  const d = loadDefault(repoRoot)
+  const following = Object.entries(d.plugins).filter(([, plugin]) => follows(plugin))
+  assert.ok(following.length > 0)
+  for (const [name, plugin] of following) assert.match(plugin.source, /^github:jasonsie\//, name)
+})
+
 test('the app table names the four agents', () => {
   assert.deepEqual(Object.keys(APPS).sort(), ['antigravity', 'claude-code', 'codex', 'pi'])
   assert.equal(APPS['claude-code'].mcp.viaCommand, true)

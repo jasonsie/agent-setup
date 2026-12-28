@@ -154,11 +154,12 @@
     },
     "addyosmani-pattern-dev": {"source": "github:sieener/addyosmani-pattern-dev", "tag": "addyosmani-pattern-dev--v1.0.0-sieener.3", "commit": "d9c719bf932a65b8e0f0dfe08be6c0423ebb61a2", "checksum": "sha256-tree:38644b32798e8c1dcfae55cc931864f46bc27105dfbb9b30c43b42e8dcf78d88"},
     "addyosmani-clarity": {"source": "github:sieener/addyosmani-clarity", "tag": "addyosmani-clarity--v0.2.1-sieener.1", "commit": "9556188a286abf2db840c2e65282ded91ea90bc0", "checksum": "sha256-tree:6d269e5d20977b33c46005136da90b24fd409a912665ca8581e984fbdaf943c1"},
-    "mount-plan": {"source": "github:jasonsie/mount-plan", "tag": "mount-plan--v0.1.0", "commit": "537d422450163527fc81f05c4edb1a0367c62ee2", "checksum": "sha256-tree:ed17037bfa6da6ce4d19c046316245dcfe078da1ed95e346aa0fd1e3a4b92890"},
-    "web-clipper": {"source": "github:jasonsie/web-clipper", "tag": "web-clipper--v2.3.0", "install": "plugin", "commit": "b57770eb0f561b1550df6c73fcc679c7f7d435dc", "checksum": "sha256-tree:25a8cb958a91fc9c884e9bea32051ede578a689c18931206ae02ca764ab5e10f"},
+    "mount-plan": {"source": "github:jasonsie/mount-plan", "tag": "mount-plan--v0.1.0", "follow": "latest", "commit": "537d422450163527fc81f05c4edb1a0367c62ee2", "checksum": "sha256-tree:ed17037bfa6da6ce4d19c046316245dcfe078da1ed95e346aa0fd1e3a4b92890"},
+    "web-clipper": {"source": "github:jasonsie/web-clipper", "tag": "web-clipper--v2.3.0", "follow": "latest", "install": "plugin", "commit": "b57770eb0f561b1550df6c73fcc679c7f7d435dc", "checksum": "sha256-tree:25a8cb958a91fc9c884e9bea32051ede578a689c18931206ae02ca764ab5e10f"},
     "zkfy": {
       "source": "github:jasonsie/zkfy",
       "tag": "zkfy--v1.16.0",
+      "follow": "latest",
       "install": "plugin",
       "commit": "35777bbf5bd4438a8064e0d225d64c96f497690e",
       "checksum": "sha256-tree:6b249bb2782397896ee1631921ed021ffb2344042f0ab5d22d2c1a75b130584c",
@@ -175,6 +176,7 @@
     "daily-log": {
       "source": "github:jasonsie/daily-log-plugin",
       "tag": "daily-log--v1.1.1",
+      "follow": "latest",
       "install": "plugin",
       "commit": "1efdb1d6eabe803bcb90c60e5742cca46ce0ff65",
       "checksum": "sha256-tree:bb8df681584aa8c0fe3ad32d38c7f9a5575d8312df6c5ae4dc9f4755dc07bf5a",
@@ -185,6 +187,7 @@
     "web-teardown": {
       "source": "github:jasonsie/web-teardown",
       "tag": "web-teardown--v0.1.0",
+      "follow": "latest",
       "install": "plugin",
       "commit": "7e3c1b53daeec72834a22cda2fb05c48b588d5a6",
       "checksum": "sha256-tree:55b2b52b999433007a3efb96927499d7d9fb76c37730776ac4a2873a38ba9101",
@@ -197,6 +200,7 @@
     "agent-flow": {
       "source": "github:jasonsie/agent-flow",
       "tag": "agent-flow--v0.2.0",
+      "follow": "latest",
       "install": "plugin",
       "commit": "5dd56e3921384545f04910939ed138bf6b47c12c",
       "checksum": "sha256-tree:558811a3cf4a93f04126dbc7797ab0a3095f5d19b4fed364d41de82077d6d9bd",
