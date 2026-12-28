@@ -95,7 +95,7 @@ function collectWanted({ wanted, root, home }, part) {
       if (RESERVED_COMMANDS.has(command.toLowerCase())) {
         part.left.push({ path, why: `plugin ${name} has a command named ${command}, which is ${command.toLowerCase() === OWN_COMMAND ? "this tool's own" : "an agent's"}` })
       } else if (taken) {
-        part.left.push({ path, why: `command name ${command} is taken by plugin ${taken}` })
+        part.left.push({ path, why: `command name ${command} of plugin ${name} is taken by plugin ${taken}` })
       } else {
         commandsTaken.set(command.toLowerCase(), name)
         links.set(path, { target: join(home, INSTALLED_PLUGINS, name, 'bin', command), plugin: name, why: `command ${command} of plugin ${name}`, overOursOnly: true })

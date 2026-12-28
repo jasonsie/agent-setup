@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, lstatSync } from 'node:fs'
 import { join } from 'node:path'
 import { APPS } from './apps.js'
+import { releaseVersion } from './releases.js'
 
 export class ConfigError extends Error {
   constructor(message) {
@@ -11,7 +12,7 @@ export class ConfigError extends Error {
 
 const AGENT_IDS = Object.keys(APPS)
 const TOP_LEVEL_FIELDS = ['settings', 'mcp', 'plugins']
-const PLUGIN_FIELDS = ['needs', 'agents', 'source', 'tag', 'install', 'commit', 'checksum', 'accepted']
+const PLUGIN_FIELDS = ['needs', 'agents', 'source', 'tag', 'install', 'follow', 'commit', 'checksum', 'accepted']
 const MCP_FIELDS = ['command', 'args']
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
@@ -20,6 +21,7 @@ const isStringList = value => Array.isArray(value) && value.every(item => typeof
 
 // Installed whole, a plugin keeps its commands, hooks and servers; otherwise only its skills are kept.
 export const isWhole = (plugin) => plugin.install === 'plugin'
+export const follows = (plugin) => plugin.follow === 'latest'
 
 function fail(message) {
   throw new ConfigError(message)
@@ -75,7 +77,7 @@ function loadPlugins(plugins, root) {
     if (!NAME.test(name)) fail(`plugin name "${name}" is not a plain name`)
     if (!isObject(plugin)) fail(`plugin "${name}" must be an object`)
     checkFields(plugin, PLUGIN_FIELDS, `plugin "${name}"`)
-    const { needs = [], agents = AGENT_IDS, accepted = {}, source, tag, install, commit, checksum } = plugin
+    const { needs = [], agents = AGENT_IDS, accepted = {}, source, tag, install, follow, commit, checksum } = plugin
     if (!isStringList(needs)) fail(`plugin "${name}" needs must be a list of names`)
     if (!isStringList(agents)) fail(`plugin "${name}" agents must be a list of agents`)
     for (const agent of agents) {
@@ -95,11 +97,18 @@ function loadPlugins(plugins, root) {
       fail(`plugin "${name}" install is ${JSON.stringify(install)}: the only value is "plugin"`)
     }
     if (install !== undefined && source === undefined) fail(`plugin "${name}" is installed whole but has no source`)
+    if (follow !== undefined && follow !== 'latest') {
+      fail(`plugin "${name}" follow is ${JSON.stringify(follow)}: the only value is "latest"`)
+    }
+    if (follow !== undefined && source === undefined) fail(`plugin "${name}" has follow but no source`)
     result[name] = { needs, agents, accepted }
-    for (const [field, value] of Object.entries({ source, tag, install, commit, checksum })) {
+    for (const [field, value] of Object.entries({ source, tag, install, follow, commit, checksum })) {
       if (value === undefined) continue
       if (typeof value !== 'string') fail(`plugin "${name}" ${field} must be a string`)
       result[name][field] = value
+    }
+    if (follows(result[name]) && !releaseVersion(name, tag)) {
+      fail(`plugin "${name}" follows its releases, so its tag must look like ${name}--v1.2.3`)
     }
     if (source === undefined && !isOwnPlugin(root, name)) {
       fail(`plugin "${name}" has no source and no plugins/${name}/SKILL.md`)

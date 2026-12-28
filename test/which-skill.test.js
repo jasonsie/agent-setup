@@ -142,3 +142,29 @@ test('a built bundle has one row per skill, which-skill once, and no altered plu
   assert.deepEqual(alteredPlugins(bundle, readBuild(bundle)), [])
   assert.ok(readFileSync(join(repoRoot, 'plugins/which-skill/SKILL.md'), 'utf8').includes('<generated table>'))
 })
+
+test('a built bundle\'s table lists the skills of the release that ships, not of config.json\'s', async () => {
+  const [old, newer] = ['b'.repeat(40), 'c'.repeat(40)]
+  const download = async ({ commit }) => tarballOf(
+    { 'skills/o1/SKILL.md': skill('o1', `description: ${commit === old ? 'first release' : 'second release'}\n`) }, commit)
+  const probe = join(tempFolder('probe'), 'x')
+  await fetchPlugin({ source: 'github:o/r', commit: old, into: probe, download })
+  const root = tempFolder('root')
+  put(root, {
+    'config/config.json': JSON.stringify({ plugins: {
+      outside: { source: 'github:o/r', tag: 'outside--v1.0.0', commit: old, checksum: treeChecksum(probe), follow: 'latest' },
+      'which-skill': {},
+    } }),
+    'config/dotfiles.json': '{}',
+    'config/rules.md': 'rules\n',
+    'package.json': '{"name": "agent-setup", "version": "0.0.0"}\n',
+    'plugins/which-skill/SKILL.md': FRAME,
+  })
+  const out = join(tempFolder('out'), 'agent-setup.tgz')
+  const listReleases = async () => [{ tag: 'outside--v1.1.0', commit: newer }]
+  await build({ root, version: '1.0.0', out, download, listReleases, print: () => {} })
+  const unpacked = tempFolder('unpacked')
+  execFileSync('tar', ['-xzf', out, '-C', unpacked])
+  const text = readFileSync(join(unpacked, 'package/plugins/which-skill/SKILL.md'), 'utf8')
+  assert.match(text.split('\n').find(line => line.startsWith('| `o1`')), /second release/)
+})

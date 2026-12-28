@@ -95,13 +95,53 @@ An outside plugin comes from another repo, at a tag. The device never trusts the
 
 2. Run `node bin/agent-setup.js plugin approve <name>`. It finds the commit the tag points to and downloads that commit; install scripts do not run. It keeps only the skill folders and licences, and refuses a link or a skill name already taken. A plugin marked `"install": "plugin"` is kept whole instead: every file, scanned, and in the checksum. Its manifest must list only itself at `"./"`, other agents' marketplace files are refused, and its `package.json` may not fetch or run anything. It scans every file kept, prints the findings and the text changes since the last approval, with GitHub's compare link, and writes the commit and the findings into `config.json`.
 3. Read the findings and the changes. Under `accepted`, type the reason for each finding, or drop the plugin. Only you write these reasons: a reason says you read the finding and chose to live with it.
-4. Open the PR. CI runs `node bin/agent-setup.js plugin check`. It fails if the tag no longer points to the commit, or a finding has no reason, or a reason has no finding left. A failing check cannot merge.
+4. Open the PR. CI runs `node bin/agent-setup.js plugin check`. It fails if the tag no longer points to the commit, a finding has no reason, a reason has no finding left, or a device would refuse the plugin, say for a command name another plugin has. A failing check cannot merge.
 5. On merge, CI downloads the plugin at its commit and records each plugin's checksum in the bundle. A **checksum** is a fingerprint of a plugin's files: change one byte and it changes.
 6. A device checks every plugin against those checksums before it writes anything. If one differs, nothing is written.
 
 ### What the scan cannot catch
 
 The scan finds patterns: hidden text, secret paths, commands that skip safety and similar. It does not read intent. **Harmful instructions in plain words pass it.** Your reading of the text changes in step 3 is the only check for those.
+
+## Follow a plugin's releases
+
+`zkfy` lives in its own repo, and its entry in `config.json` follows its releases:
+
+```json
+"zkfy": {"source": "github:jasonsie/zkfy", "tag": "zkfy--v1.16.0", "follow": "latest", "install": "plugin"}
+```
+
+`agent-setup update`, with no version, prints the first line below when it brings a new version. It prints the second when a release is **held back**: it needs you before it can ship.
+
+```text
+plugin zkfy: 1.16.0 → 1.17.0
+plugin daily-log: 1.2.0 is held back until you approve it. In the agent-setup repo: node bin/agent-setup.js plugin approve daily-log
+```
+
+With `"follow": "latest"`, CI ships the plugin's newest release: a tag `<name>--vX.Y.Z` in the plugin's repo. Tags with `-rc` are skipped. The `tag` in `config.json` is the fallback.
+
+A release is held back for one of two reasons, and the build's log says which:
+
+- The scan has a **finding**, a line it flags, with no reason under `accepted`. On a branch, run `node bin/agent-setup.js plugin approve <name>`: it moves `tag` to the newest release and lists the findings. Type the reasons, open the PR and merge, as in [Approve an outside plugin](#approve-an-outside-plugin).
+- The release cannot be installed as it is. Its manifest is broken, say, or another plugin already has one of its skill or command names. Release the plugin again: approving does not cure this.
+
+CI then tries the next older release, and the other plugins still ship. If devices would go back to an older version, the build stops and releases nothing, unless the newer tag was deleted.
+
+After you tag a release, start a build:
+
+```sh
+gh workflow run follow.yml --repo jasonsie/agent-setup
+```
+
+That run ends when the build does, and fails when the build fails. If you start none, an hourly check does, though GitHub can skip an hour. After 60 days with no activity in the repo, GitHub turns the workflow off and refuses to start it. Turn it on again first: `gh workflow enable follow.yml --repo jasonsie/agent-setup`.
+
+To take a release back, delete its tag in the plugin's repo and start a build the same way. Devices go back to the release before it with their next `agent-setup update`. If `config.json` names that tag too, run `node bin/agent-setup.js plugin approve <name>`, which moves `tag` to the newest release left, and merge. Until then every check and build fails.
+
+What you give up: nobody reads these plugins' changes in this repo, hooks and commands included. Any pushed release tag ships if it passes the checks. Harmful instructions in plain words pass the scan, and here nobody does the reading that [would catch them](#what-the-scan-cannot-catch).
+
+To stop at a version, remove `follow`, set `tag` to that version and run `plugin approve <name>`. Do all three: with `follow` removed and nothing else done, devices go back to the version in `config.json`.
+
+Never follow a plugin that holds someone else's text, such as a fork.
 
 ## Whole plugins
 
@@ -167,12 +207,12 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `addyosmani-pattern-dev` | 58 | `js-`, `react-`, `vue-` | patterns.dev's design and performance patterns for JavaScript, React and Vue |
 | `cathrynlavery-diagram-design` | 1 | none | editorial diagrams and charts from a description |
 | `tt-a1i-archify` | 2 | none | architecture diagrams traced from a repo's code |
-| `mount-plan` | 1 | none | Taiwan hiking trail sheets (offline HTML + phone-sized PDF) |
-| `agent-flow` | 12 | none | working rules for agents, enforced by hooks: a worktree per task, small explained commits, shipping and landing a PR; command `agent-flow`. Whole |
-| `web-teardown` | 1 | none | how a running website is built, from what a browser records; command `web-teardown`. Whole |
-| `zkfy` | 14 | none | Zettelkasten notes for an Obsidian vault; commands `vault-knowledge`, `zkfy-hook`; needs `web-clipper`. Whole |
-| `daily-log` | 1 | none | a daily work journal and the 04:00 pass that logs yesterday's work; command `daily-log`. Whole |
-| `web-clipper` | 1 | none | clip a web page into an Obsidian vault with its images; command `web-clipper`. Whole |
+| `mount-plan` | varies | none | Taiwan hiking trail sheets (offline HTML + phone-sized PDF) |
+| `agent-flow` | varies | none | working rules for agents, enforced by hooks: a worktree per task, small explained commits, shipping and landing a PR; command `agent-flow`. Whole |
+| `web-teardown` | varies | none | how a running website is built, from what a browser records; command `web-teardown`. Whole |
+| `zkfy` | varies | none | Zettelkasten notes for an Obsidian vault; commands `vault-knowledge`, `zkfy-hook`; needs `web-clipper`. Whole |
+| `daily-log` | varies | none | a daily work journal and the 04:00 pass that logs yesterday's work; command `daily-log`. Whole |
+| `web-clipper` | varies | none | clip a web page into an Obsidian vault with its images; command `web-clipper`. Whole |
 
 The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. A skill from `addyosmani-pattern-dev` gets its framework as its prefix, unless its name starts with it already.
 

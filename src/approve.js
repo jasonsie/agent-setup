@@ -5,8 +5,9 @@ import {
 } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
-import { ConfigError, isWhole, loadDefault } from './config.js'
+import { ConfigError, follows, isWhole, loadDefault } from './config.js'
 import { isLitter, treeChecksum } from './files.js'
+import { newestFirst } from './releases.js'
 import { escapeControls, scan } from './scan.js'
 
 const SOURCE = /^github:([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/
@@ -341,6 +342,20 @@ export async function resolveTag({ source, tag }) {
   return commit
 }
 
+export function releasesIn(listing, name) {
+  const tags = listing.split('\n').filter(Boolean).map(line => line.split('\t')[1].replace('refs/tags/', ''))
+  return newestFirst(name, tags).map(tag => ({ tag, commit: commitOfTag(listing, tag) }))
+}
+
+export async function listReleases({ source, name }) {
+  const { owner, repo } = parseSource(source)
+  const listing = execFileSync(
+    'git', ['ls-remote', `https://github.com/${owner}/${repo}`, `refs/tags/${name}--v*`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  return releasesIn(listing, name)
+}
+
 // ---- config.json: replace one plugin's entry and nothing else
 
 function endOfValue(text, at) {
@@ -430,7 +445,7 @@ function skillNamesOf(root, name, plugin) {
 }
 
 // The manifest names of each whole plugin that is fetched into plugins/ and can be read.
-function fetchedManifests(root, plugins) {
+export function fetchedManifests(root, plugins) {
   const manifests = new Map()
   for (const [name, plugin] of Object.entries(plugins)) {
     if (!isWhole(plugin)) continue
@@ -456,6 +471,28 @@ function namesTakenBy(root, plugins, except) {
     for (const skill of skills) taken.set(skill, name)
   }
   return taken
+}
+
+// Throws what keeps the plugin fetched into plugins/<name>/ from going in beside the others.
+export function refuseClash(root, name, plugins) {
+  const plugin = plugins[name]
+  const folder = join(root, 'plugins', name)
+  if (isWhole(plugin)) {
+    const manifests = fetchedManifests(root, plugins)
+    try {
+      manifests.set(name, pluginManifest(folder, name))
+    } catch (error) {
+      throw new Error(`plugin ${name} cannot be registered: ${error.message}`)
+    }
+    const [unmet] = unmetDependencies(name, manifests, plugins)
+    if (unmet) throw new Error(`plugin ${name} cannot be registered: ${unmet}`)
+    const holder = marketplaceTakenBy(name, manifests)
+    if (holder) throw new Error(`plugin ${name} cannot be registered: its marketplace name ${manifests.get(name).marketplace} is also plugin ${holder}'s`)
+  }
+  const taken = namesTakenBy(root, plugins, name)
+  for (const skill of skillNamesOf(root, name, plugin)) {
+    if (taken.has(skill)) throw new Error(`skill name "${skill}" is already taken by plugin "${taken.get(skill)}"`)
+  }
 }
 
 function changesBetween(oldFolder, newFolder) {
@@ -514,39 +551,36 @@ async function showChanges({ source, earlier, approved, commit, checksum, folder
   }
 }
 
-// Fetches an outside plugin at its tag's commit (or reads your own), scans it, shows what a person must read, and
-// records the commit, the checksum of the files kept, and the findings in config.json.
-export async function approve({ root, name, resolveTag: resolve = resolveTag, download = downloadCommit, print: show = console.log }) {
+// Fetches an outside plugin at its tag's commit, or its newest release's if it follows them (or reads your own), scans
+// it, shows what a person must read, and records the commit, the checksum of the files kept, the findings, and the
+// release's tag in config.json.
+export async function approve({
+  root, name, resolveTag: resolve = resolveTag, listReleases: list = listReleases, download = downloadCommit,
+  print: show = console.log,
+}) {
   // Plugin text reaches the owner's terminal only with its control characters escaped.
   const print = line => show(escapeControls(line))
   const { plugins } = loadDefault(root)
   const plugin = plugins[name]
   if (!plugin) throw new Error(`no plugin named ${name} in config/config.json`)
   const folder = join(root, 'plugins', name)
+  let tag
   let commit
   let checksum
   if (plugin.source) {
-    commit = await resolve({ source: plugin.source, tag: plugin.tag })
+    if (follows(plugin)) {
+      const [newest] = await list({ source: plugin.source, name })
+      if (!newest) throw new Error(`plugin ${name} has no release: its tag must look like ${name}--v1.2.3`)
+      ;({ tag, commit } = newest)
+    } else {
+      commit = await resolve({ source: plugin.source, tag: plugin.tag })
+    }
     await fetchPlugin({ source: plugin.source, commit, into: folder, download, whole: isWhole(plugin) })
     // The same commit can give other bytes (GitHub's archives apply export-subst), so what is scanned here is pinned.
     checksum = treeChecksum(folder)
-    if (isWhole(plugin)) {
-      const manifests = fetchedManifests(root, plugins)
-      try {
-        manifests.set(name, pluginManifest(folder, name))
-      } catch (error) {
-        throw new Error(`plugin ${name} cannot be registered: ${error.message}`)
-      }
-      const [unmet] = unmetDependencies(name, manifests, plugins)
-      if (unmet) throw new Error(`plugin ${name} cannot be registered: ${unmet}`)
-      const holder = marketplaceTakenBy(name, manifests)
-      if (holder) throw new Error(`plugin ${name} cannot be registered: its marketplace name ${manifests.get(name).marketplace} is also plugin ${holder}'s`)
-    }
-    const taken = namesTakenBy(root, plugins, name)
-    for (const skill of skillNamesOf(root, name, plugin)) {
-      if (taken.has(skill)) throw new Error(`skill name "${skill}" is already taken by plugin "${taken.get(skill)}"`)
-    }
+    refuseClash(root, name, plugins)
   }
+  if (tag && tag !== plugin.tag) print(`${name}: ${plugin.tag} → ${tag}`)
   const findings = scan(folder)
   const accepted = Object.fromEntries(findings.map(finding => [finding.id, plugin.accepted[finding.id] ?? '']))
   print(findings.length === 0
@@ -563,7 +597,7 @@ export async function approve({ root, name, resolveTag: resolve = resolveTag, do
   const after = rewriteEntry(before, name, entry => {
     const next = {}
     for (const [key, value] of Object.entries(entry)) {
-      next[key] = key === 'commit' ? (commit ?? value) : key === 'checksum' ? (checksum ?? value) : key === 'accepted' ? accepted : value
+      next[key] = key === 'tag' ? (tag ?? value) : key === 'commit' ? (commit ?? value) : key === 'checksum' ? (checksum ?? value) : key === 'accepted' ? accepted : value
     }
     if (commit && !('commit' in next)) next.commit = commit
     if (checksum && !('checksum' in next)) next.checksum = checksum

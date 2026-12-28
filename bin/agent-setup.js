@@ -6,13 +6,15 @@ import { basename, delimiter, dirname, join, relative, resolve, sep } from 'node
 import { fileURLToPath } from 'node:url'
 import { keepEarlierClaims } from '../src/agents.js'
 import { apply } from '../src/apply.js'
-import { approve, checkAll } from '../src/approve.js'
-import { alteredPlugins, build, fetchBundle, readBuild } from '../src/bundle.js'
+import { approve, listReleases } from '../src/approve.js'
+import { alteredPlugins, build, fetchBundle, pluginTags, readBuild, readUnpacked } from '../src/bundle.js'
 import { ConfigError, loadDefault } from '../src/config.js'
+import { checkPlugins, unseenReleases } from '../src/follow.js'
 import { copyName, freeName, installSelf, linkOnOurPaths, paths, readState, removeSelf, saveState, stamp } from '../src/install.js'
 import { plan } from '../src/plan.js'
 import { keepEarlierPluginClaims } from '../src/plugins.js'
 import { waitForEnter } from '../src/prompt.js'
+import { shownVersion } from '../src/releases.js'
 import { escapeControls } from '../src/scan.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -123,6 +125,18 @@ async function setUp(words, { filesOnly = false } = {}) {
   const copy = inside ? basename(root) : command === 'check' ? undefined : copyName(home, manifest.version)
   const { state, result } = planFor(loadDefault(root), { filesOnly, copy })
   show(result)
+  if (command !== 'check') {
+    const had = pluginTags(paths(home).current)
+    for (const [name, tag] of Object.entries(pluginTags(root))) {
+      if (had[name] && tag && had[name] !== tag) say(`plugin ${name}: ${shownVersion(name, had[name])} → ${shownVersion(name, tag)}`)
+    }
+  }
+  // Only this always runs the newest bundle: an older one could ask for an approval already given.
+  if (command === 'update' && version === undefined) {
+    for (const [name, { held }] of Object.entries(built.followed ?? {})) {
+      if (held) say(`plugin ${name}: ${shownVersion(name, held.tag)} is held back until you approve it. In the agent-setup repo: node bin/agent-setup.js plugin approve ${name}`)
+    }
+  }
   const anything = result.changes.length > 0 || result.left.length > 0
   if (command === 'check') {
     say(anything ? '' : 'nothing to do')
@@ -192,22 +206,42 @@ async function plugin([subcommand, name]) {
     return 0
   }
   if (subcommand === 'check' && !name) {
-    const problems = await checkAll({ root })
+    const problems = await checkPlugins({ root })
     for (const { plugin: who, why } of problems) complain(`${who}: ${why}`)
     if (problems.length === 0) say('plugins ok')
     return problems.length === 0 ? 0 : 1
   }
-  complain('usage: agent-setup plugin approve <name> | plugin check')
+  if (subcommand === 'news' && name) {
+    const built = readUnpacked(name)
+    const news = await unseenReleases({ plugins: loadDefault(root).plugins, built, list: listReleases })
+    for (const { name: who, tag } of news) say(`${who} ${shownVersion(who, tag)}`)
+    return 0
+  }
+  complain('usage: agent-setup plugin approve <name> | plugin check | plugin news <folder>')
   return 1
 }
 
-async function buildBundle([version = manifest.version, flag, out = 'agent-setup.tgz']) {
-  if (flag !== undefined && flag !== '--out') {
-    complain('usage: agent-setup build [version] [--out file]')
+// `build [version] [--out file] [--last folder]`, or null when the words are not that.
+function buildWords(words) {
+  const flags = { '--out': 'agent-setup.tgz', '--last': undefined }
+  const rest = [...words]
+  const version = rest[0]?.startsWith('--') === false ? rest.shift() : manifest.version
+  while (rest.length > 0) {
+    const [flag, value] = rest.splice(0, 2)
+    if (!Object.hasOwn(flags, flag) || value === undefined || value.startsWith('--')) return null
+    flags[flag] = value
+  }
+  return { version, out: flags['--out'], last: flags['--last'] }
+}
+
+async function buildBundle(words) {
+  const asked = buildWords(words)
+  if (!asked) {
+    complain('usage: agent-setup build [version] [--out file] [--last folder]')
     return 1
   }
-  await build({ root, version, out })
-  say(`built ${resolve(out)}`)
+  await build({ root, ...asked, print: say })
+  say(`built ${resolve(asked.out)}`)
   return 0
 }
 

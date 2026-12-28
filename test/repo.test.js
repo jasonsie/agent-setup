@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadDefault, ConfigError } from '../src/config.js'
+import { loadDefault, follows, ConfigError } from '../src/config.js'
 import { APPS } from '../src/apps.js'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -141,6 +141,23 @@ test('install takes only "plugin", and needs a source', () => {
   }
 })
 
+test('follow takes only "latest", and needs a source and a release tag', () => {
+  const outside = (tag, follow) => p => { p.config.plugins.outside = { source: 'github:a/b', tag, follow } }
+  assert.match(loadError(outside('v1', 'newest')).message, /follow.*only value is "latest"/)
+  assert.match(loadError(p => { p.config.plugins.tutor.follow = 'latest' }).message, /tutor.*follow.*no source/)
+  assert.match(loadError(outside('v1', 'latest')).message, /outside--v1\.2\.3/)
+  assert.match(loadError(outside(1, 'latest')).message, /outside.*tag must be a string/)
+  const root = makeDefault(outside('outside--v1.0.0', 'latest'))
+  try {
+    const { plugins } = loadDefault(root)
+    assert.equal(plugins.outside.follow, 'latest')
+    assert.equal(follows(plugins.outside), true)
+    assert.equal(follows(plugins.tutor), false)
+  } finally {
+    rmSync(root, { recursive: true })
+  }
+})
+
 test('tutor without house-style is refused', () => {
   const error = loadError(p => {
     delete p.config.plugins['house-style']
@@ -198,6 +215,14 @@ test('each of your plugins has a SKILL.md named like its folder', () => {
     const text = readFileSync(join(repoRoot, 'plugins', name, 'SKILL.md'), 'utf8')
     assert.match(text, new RegExp(`^---\\n(?:.*\\n)*?name: ${name}\\n`), name)
   }
+})
+
+// The forks carry other people's text, so they never ship unread.
+test('only your own plugins follow their releases', () => {
+  const d = loadDefault(repoRoot)
+  const following = Object.entries(d.plugins).filter(([, plugin]) => follows(plugin))
+  assert.ok(following.length > 0)
+  for (const [name, plugin] of following) assert.match(plugin.source, /^github:jasonsie\//, name)
 })
 
 test('the app table names the four agents', () => {

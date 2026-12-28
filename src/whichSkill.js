@@ -6,7 +6,7 @@ import { isWhole } from './config.js'
 
 // loadDefault fills `agents` with every agent when a plugin names none: only a shorter list is worth a note.
 const ALL_AGENTS = Object.keys(APPS).length
-const MARKER = '`<generated table>`'
+export const MARKER = '`<generated table>`'
 
 // The text of top-level `key` in frontmatter lines: one line, a value wrapped over indented lines, or a `|` or `>`
 // block, folded to one line since the table shows one. '' when absent.

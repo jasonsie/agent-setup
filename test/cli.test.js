@@ -34,9 +34,9 @@ function makeSource({ rules = 'rules v1\n', claudeModel = 'opus', extraConfig = 
   return root
 }
 
-async function makeBundle(source, version = '1.0.0', download) {
+async function makeBundle(source, version = '1.0.0', download, listReleases, print = () => {}) {
   const out = join(tempFolder('bundle'), 'agent-setup.tgz')
-  await build({ root: source, version, out, ...(download && { download }) })
+  await build({ root: source, version, out, print, ...(download && { download }), ...(listReleases && { listReleases }) })
   return out
 }
 
@@ -129,6 +129,42 @@ test('build leaves .DS_Store files and __pycache__ folders of your own plugins o
   assert.ok(!existsSync(join(folder, 'plugins/house-style/.DS_Store')))
   assert.ok(!existsSync(join(folder, 'plugins/house-style/scripts/__pycache__')))
   assert.ok(existsSync(join(folder, 'plugins/house-style/scripts/run.sh')))
+})
+
+test('build takes the last release\'s bundle folder, and refuses a flag it does not know or one with no value', () => {
+  const source = makeSource()
+  const folder = tempFolder('built')
+  const last = tempFolder('last')
+  writeFileSync(join(last, 'build.json'), JSON.stringify({ version: '0.9.0', plugins: {} }))
+  const run = (...words) => agentSetup(makeDevice(), ['build', ...words], { tool: join(source, 'bin/agent-setup.js') })
+  const out = join(folder, 'agent-setup.tgz')
+  const built = run('1.0.0', '--out', out, '--last', last)
+  assert.equal(built.code, 0, built.both)
+  assert.ok(existsSync(out))
+  const empty = run('1.0.0', '--out', join(folder, 'none.tgz'), '--last', tempFolder('empty'))
+  assert.equal(empty.code, 1, empty.both)
+  assert.match(empty.err, /is not an unpacked bundle/)
+  const other = join(folder, 'no-version.tgz')
+  assert.equal(run('--out', other).code, 0)
+  assert.ok(existsSync(other))
+  for (const words of [['--nope', 'x'], ['1.0.0', '--last'], ['--out', '--last', last], ['1.0.0', '2.0.0']]) {
+    const refused = run(...words)
+    assert.equal(refused.code, 1, words.join(' '))
+    assert.match(refused.err, /usage: agent-setup build \[version\] \[--out file\] \[--last folder\]/)
+  }
+})
+
+test('plugin news prints nothing where no plugin follows, and refuses a folder that holds no bundle', () => {
+  const source = makeSource()
+  const last = tempFolder('last')
+  writeFileSync(join(last, 'build.json'), JSON.stringify({ version: '0.9.0', plugins: {} }))
+  const run = (folder) => agentSetup(makeDevice(), ['plugin', 'news', folder], { tool: join(source, 'bin/agent-setup.js') })
+  const quiet = run(last)
+  assert.equal(quiet.code, 0, quiet.both)
+  assert.equal(quiet.both, '')
+  const empty = run(tempFolder('empty'))
+  assert.equal(empty.code, 1, empty.both)
+  assert.match(empty.err, /is not an unpacked bundle/)
 })
 
 test('a plugin script with its run bit set still has it on the device', async () => {
@@ -504,7 +540,7 @@ const COMMIT = 'c'.repeat(40)
 const FLOW_HOOKS = { hooks: { Stop: [{ hooks: [{ type: 'command', command: '~/.local/bin/tool hook stop || true' }] }] } }
 
 // An outside plugin `flow` as GitHub would serve it at COMMIT, and the config entry that pins it.
-async function wholePlugin(says) {
+async function wholePlugin(says, tag = 'v1') {
   const work = tempFolder('repo')
   const top = join(work, `flow-${COMMIT}`)
   put(top, {
@@ -519,12 +555,12 @@ async function wholePlugin(says) {
   const download = async () => readFileSync(join(work, 'repo.tgz'))
   const fetched = join(tempFolder('fetched'), 'flow')
   await fetchPlugin({ source: 'github:o/flow', commit: COMMIT, into: fetched, download, whole: true })
-  const entry = { source: 'github:o/flow', tag: 'v1', install: 'plugin', commit: COMMIT, checksum: treeChecksum(fetched) }
+  const entry = { source: 'github:o/flow', tag, install: 'plugin', commit: COMMIT, checksum: treeChecksum(fetched) }
   return { download, plugins: { 'house-style': {}, flow: entry } }
 }
 
-async function wholeBundle(says, version) {
-  const { download, plugins } = await wholePlugin(says)
+async function wholeBundle(says, version, tag) {
+  const { download, plugins } = await wholePlugin(says, tag)
   return makeBundle(makeSource({ extraConfig: { plugins } }), version, download)
 }
 
@@ -626,4 +662,57 @@ test('with an agent missing, a run names it and check exits 0', async () => {
   assert.match(first.both, /Pi: no pi on PATH, so these plugins are not registered or checked in it: flow\./)
   const check = agentSetup(device, ['check'])
   assert.equal(check.code, 0, check.both)
+})
+
+// ---- what update says about versions
+
+const VERSION_LINE = /^plugin flow: .* → /m
+
+test('update names a plugin\'s version change, back to an older one too; a first run, a plain run and a check do not', async () => {
+  const device = withAgents(makeDevice(), fakeAgents())
+  const old = unpack(await wholeBundle('tool v1', '1.0.0', 'flow--v1.0.0'))
+  const first = agentSetup(device, [], { tool: join(old, 'bin/agent-setup.js') })
+  assert.equal(first.code, 0, first.both)
+  assert.doesNotMatch(first.both, VERSION_LINE)
+  const update = agentSetup(device, ['update'], { bundle: await wholeBundle('tool v2', '1.1.0', 'flow--v1.1.0') })
+  assert.equal(update.code, 0, update.both)
+  assert.ok(update.out.split('\n').includes('plugin flow: 1.0.0 → 1.1.0'), update.both)
+  const plain = agentSetup(device, [])
+  assert.equal(plain.code, 0, plain.both)
+  assert.doesNotMatch(plain.both, VERSION_LINE)
+  const check = agentSetup(device, ['check'], { tool: join(old, 'bin/agent-setup.js') })
+  assert.equal(check.code, 1, check.both)
+  assert.doesNotMatch(check.both, VERSION_LINE)
+  const file = join(old, 'build.json')
+  const { followed, ...built } = JSON.parse(readFileSync(file, 'utf8'))
+  writeFileSync(file, JSON.stringify(built))
+  const back = agentSetup(device, ['update'], { tool: join(old, 'bin/agent-setup.js'), fetched: true })
+  assert.equal(back.code, 0, back.both)
+  assert.ok(back.out.split('\n').includes('plugin flow: 1.1.0 → 1.0.0'), back.both)
+  assert.equal(runTool(device), 'tool v1')
+})
+
+test('only an update with no version asked names a held back release, and it still exits 0', async () => {
+  const { download, plugins } = await wholePlugin('tool v1', 'flow--v1.1.0')
+  plugins.flow.follow = 'latest'
+  const flagged = await wholePlugin('git commit --no-verify')
+  const release = { tag: 'flow--v1.2.0', commit: 'd'.repeat(40) }
+  const served = (asked) => (asked.commit === release.commit ? flagged : { download }).download(asked)
+  const printed = []
+  const bundle = await makeBundle(
+    makeSource({ extraConfig: { plugins } }), '1.1.0', served, async () => [release], (line) => printed.push(line))
+  assert.match(printed.join('\n'), /flow 1\.2\.0 is held back: no reason yet for /)
+  const device = withAgents(makeDevice(), fakeAgents())
+  const before = unpack(await wholeBundle('tool v1', '1.0.0', 'flow--v1.1.0'))
+  assert.equal(agentSetup(device, [], { tool: join(before, 'bin/agent-setup.js') }).code, 0)
+  const held = 'plugin flow: 1.2.0 is held back until you approve it. In the agent-setup repo: node bin/agent-setup.js plugin approve flow'
+  const update = agentSetup(device, ['update'], { bundle })
+  assert.equal(update.code, 0, update.both)
+  assert.ok(update.out.split('\n').includes(held), update.both)
+  assert.doesNotMatch(update.both, VERSION_LINE)
+  for (const words of [[], ['check'], ['update', 'v1.1.0']]) {
+    const quiet = agentSetup(device, words, { bundle })
+    assert.equal(quiet.code, 0, quiet.both)
+    assert.doesNotMatch(quiet.both, /held back/, words.join(' '))
+  }
 })
