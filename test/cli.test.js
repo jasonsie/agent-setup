@@ -710,7 +710,7 @@ test('only an update with no version asked names a held back release, and it sti
   assert.equal(update.code, 0, update.both)
   assert.ok(update.out.split('\n').includes(held), update.both)
   assert.doesNotMatch(update.both, VERSION_LINE)
-  for (const words of [['check'], ['update', 'v1.1.0']]) {
+  for (const words of [[], ['check'], ['update', 'v1.1.0']]) {
     const quiet = agentSetup(device, words, { bundle })
     assert.equal(quiet.code, 0, quiet.both)
     assert.doesNotMatch(quiet.both, /held back/, words.join(' '))
