@@ -98,7 +98,10 @@ Antigravity 1.6.0 and Pi 1.7.0. The hook facts were checked with Codex 0.172 and
   double-quoted string. A plain value holding `: ` breaks the parse; Pi then skips the skill and
   Antigravity the agent.
 - **Skills, not commands**: every entry point is a skill, `skills/<name>/SKILL.md`, its `name`
-  equal to its folder. Codex and Pi load no `commands/`; Antigravity turns commands into
+  equal to its folder. Skills may sit one folder deeper, grouped by type
+  (`skills/<type>/<name>/SKILL.md`), when `.claude-plugin/plugin.json` and
+  `.antigravity-plugin/plugin.json` list each type folder under `skills`; Codex and Pi find them
+  without a list. Codex and Pi load no `commands/`; Antigravity turns commands into
   `<plugin>-cmd-<name>` skills only when it converts a plugin, which the native manifest below
   stops.
 - **Paths relative to the skill folder**: a skill names bundled files from its own folder, such
@@ -144,8 +147,10 @@ Antigravity 1.6.0 and Pi 1.7.0. The hook facts were checked with Codex 0.172 and
   `SKILL.md`; move detail into files the skill points at.
 - **Steps without a subagent**: a step that delegates to a subagent says what to do in a CLI
   without one, as in Pi: read the agent file and do the work in the session.
-- **Dependencies** go in `plugin.json` under `dependencies`, with a range. Claude resolves them;
-  say in the README which other plugins to install.
+- **Dependencies**: list a plugin under `dependencies` in `plugin.json`, with a range, only when
+  nothing works without it. While a listed one is absent, Claude Code loads none of the plugin, and
+  the other CLIs ignore the list. When only some skills need a tool, those check for it at their
+  start and name the fix. Either way, say in the README which other plugins to install.
 - **Pi package**: Pi installs the repo as a package and loads `skills/`, `extensions/` and
   `prompts/` by convention; a `package.json` with a `pi` key is needed only to load other
   folders.
@@ -161,7 +166,7 @@ is printed with the parser's reason.
 python3 - <<'EOF'
 import glob, sys, yaml
 bad = 0
-for path in sorted(glob.glob('skills/*/SKILL.md') + glob.glob('agents/*.md') + glob.glob('commands/*.md')):
+for path in sorted(glob.glob('skills/**/SKILL.md', recursive=True) + glob.glob('agents/*.md') + glob.glob('commands/*.md')):
     try:
         yaml.safe_load(open(path).read().split('\n---', 1)[0].removeprefix('---'))
     except yaml.YAMLError as error:
