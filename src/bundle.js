@@ -93,18 +93,20 @@ export function readUnpacked(folder) {
   return built
 }
 
-function pluginsInConfig(root) {
+// Each plugin in a folder's config.json with its tag, which your own do not have; {} when it cannot be read.
+export function pluginTags(folder) {
   try {
-    return Object.keys(JSON.parse(readFileSync(join(root, 'config/config.json'), 'utf8')).plugins ?? {})
+    const { plugins = {} } = JSON.parse(readFileSync(join(folder, 'config/config.json'), 'utf8'))
+    return Object.fromEntries(Object.entries(plugins).map(([name, entry]) => [name, entry?.tag]))
   } catch {
-    return []
+    return {}
   }
 }
 
 // Names whose folder is missing or differs from build.json. A plugin in the config that build.json does not list
 // has nothing to match, so it counts too.
 export function alteredPlugins(root, built) {
-  const names = new Set([...Object.keys(built.plugins), ...pluginsInConfig(root)])
+  const names = new Set([...Object.keys(built.plugins), ...Object.keys(pluginTags(root))])
   return [...names].filter((name) => {
     try {
       return treeChecksum(join(root, 'plugins', name)) !== built.plugins[name]

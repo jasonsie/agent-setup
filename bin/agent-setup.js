@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { keepEarlierClaims } from '../src/agents.js'
 import { apply } from '../src/apply.js'
 import { approve, checkAll, listReleases } from '../src/approve.js'
-import { alteredPlugins, build, fetchBundle, readBuild, readUnpacked } from '../src/bundle.js'
+import { alteredPlugins, build, fetchBundle, pluginTags, readBuild, readUnpacked } from '../src/bundle.js'
 import { ConfigError, loadDefault } from '../src/config.js'
 import { unseenReleases } from '../src/follow.js'
 import { copyName, freeName, installSelf, linkOnOurPaths, paths, readState, removeSelf, saveState, stamp } from '../src/install.js'
@@ -125,6 +125,15 @@ async function setUp(words, { filesOnly = false } = {}) {
   const copy = inside ? basename(root) : command === 'check' ? undefined : copyName(home, manifest.version)
   const { state, result } = planFor(loadDefault(root), { filesOnly, copy })
   show(result)
+  if (command !== 'check') {
+    const had = pluginTags(paths(home).current)
+    for (const [name, tag] of Object.entries(pluginTags(root))) {
+      if (had[name] && tag && had[name] !== tag) say(`plugin ${name}: ${shownVersion(name, had[name])} → ${shownVersion(name, tag)}`)
+    }
+  }
+  for (const [name, { held }] of Object.entries(built.followed ?? {})) {
+    if (held) say(`plugin ${name}: ${shownVersion(name, held.tag)} is held back until you approve it. In the agent-setup repo: node bin/agent-setup.js plugin approve ${name}`)
+  }
   const anything = result.changes.length > 0 || result.left.length > 0
   if (command === 'check') {
     say(anything ? '' : 'nothing to do')
