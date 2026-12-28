@@ -87,6 +87,7 @@ async function swapIn({ folder, plugins, releases, download, aside }) {
 
 // Swaps each following plugin staged in `folder` for its newest release that needs nobody. `last` is the last
 // release's build.json: devices have its versions, so going back from one that is still tagged stops the build.
+// Returns `followed`, what ships and what is held, and `seen`, the releases there were to choose from.
 export async function takeNewest({ folder, plugins, last, list, download, print }) {
   const following = []
   for (const [name, { source, tag, commit }] of Object.entries(plugins).filter(([, entry]) => follows(entry))) {
@@ -134,11 +135,13 @@ export async function takeNewest({ folder, plugins, last, list, download, print 
     rmSync(aside, { recursive: true, force: true })
   }
   const followed = {}
+  const seen = {}
   for (const one of following) {
-    const { name, taken, reasons } = one
+    const { name, newer, taken, reasons } = one
     const held = ahead(one)
     for (const { tag } of held) print(oneLine(`${name} ${shownVersion(name, tag)} is held back: ${reasons.get(tag).join('; ')}`))
     followed[name] = { ...taken, ...(held.length > 0 && { held: held[0] }) }
+    seen[name] = newer
   }
   for (const { name, had, taken } of following) {
     if (had && isNewer(name, had.tag, taken.tag)) {
@@ -146,19 +149,20 @@ export async function takeNewest({ folder, plugins, last, list, download, print 
     }
   }
   for (const { name, tag, taken } of following) print(`${name} ${shownVersion(name, taken.tag)} (config.json has ${shownVersion(name, tag)})`)
-  return followed
+  return { followed, seen }
 }
 
-// The releases CI has not looked at: for each following plugin its newest, unless `built`, the last release's
-// build.json, records it as held back or, with nothing held, as the one that shipped.
+// What CI has not looked at: for each following plugin, a release newer than config.json's that is new, gone or at
+// another commit since `built`, the last release's build.json. A held release is in its `seen`, so it is no news.
 export async function unseenReleases({ plugins, built, list }) {
   const news = []
   for (const [name, { source, tag }] of Object.entries(plugins).filter(([, entry]) => follows(entry))) {
-    const newest = (await list({ source, name })).find((release) => isNewer(name, release.tag, tag))
-    if (!newest) continue
-    const had = built.followed?.[name]
-    const seen = had?.held ?? had
-    if (newest.tag !== seen?.tag || newest.commit !== seen.commit) news.push({ name, tag: newest.tag })
+    const newer = (releases) => releases.filter((release) => isNewer(name, release.tag, tag))
+    const now = newer(await list({ source, name }))
+    const then = newer(built.seen?.[name] ?? [])
+    const notIn = (releases) => ({ tag, commit }) => !releases.some((one) => one.tag === tag && one.commit === commit)
+    const changed = now.find(notIn(then)) ?? then.find(notIn(now))
+    if (changed) news.push({ name, tag: changed.tag })
   }
   return news
 }

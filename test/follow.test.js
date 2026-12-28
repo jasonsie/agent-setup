@@ -136,26 +136,32 @@ const FOLLOWING = { outside: { source: 'github:o/outside', tag: 'outside--v1.0.0
 const unseen = (built, releases = [release(2), release(1)]) =>
   unseenReleases({ plugins: FOLLOWING, built, list: async () => releases })
 const NEWS = [{ name: 'outside', tag: 'outside--v1.0.2' }]
-const followedAs = entry => ({ followed: { outside: entry } })
 
-test('unseenReleases lists the newest release of a plugin the last bundle did not follow', async () => {
-  assert.deepEqual(await unseen({ followed: {} }), NEWS)
+const seenAs = (...releases) => ({ seen: { outside: releases } })
+
+test('unseenReleases does not list the releases it has seen', async () => {
+  assert.deepEqual(await unseen(seenAs(release(2), release(1))), [])
 })
 
-test('unseenReleases does not list the release that shipped', async () => {
-  assert.deepEqual(await unseen(followedAs(release(2))), [])
+test('unseenReleases lists a release that was taken back', async () => {
+  assert.deepEqual(await unseen(seenAs(release(2), release(1)), [release(1)]), NEWS)
+  assert.deepEqual(await unseen(seenAs(release(1)), []), [{ name: 'outside', tag: 'outside--v1.0.1' }])
 })
 
-test('unseenReleases does not list the release that was held back', async () => {
-  assert.deepEqual(await unseen(followedAs({ ...release(1), held: release(2) })), [])
+test('unseenReleases lists an older release tagged after a newer one was seen', async () => {
+  assert.deepEqual(await unseen(seenAs(release(3)), [release(3), release(2)]), NEWS)
 })
 
-test('unseenReleases lists the tag that shipped when it is at another commit', async () => {
-  assert.deepEqual(await unseen(followedAs(release(2, 'a'))), NEWS)
+test('unseenReleases lists a tag it has seen at another commit', async () => {
+  assert.deepEqual(await unseen(seenAs(release(2, 'a')), [release(2)]), NEWS)
 })
 
-test('unseenReleases lists the newest release when the bundle has no followed', async () => {
-  assert.deepEqual(await unseen({}), NEWS)
+test('unseenReleases lists the newest release when the bundle has seen none of the plugin\'s', async () => {
+  for (const built of [{}, { seen: {} }]) assert.deepEqual(await unseen(built), NEWS)
+})
+
+test('unseenReleases does not list a seen release that config.json now has', async () => {
+  assert.deepEqual(await unseen(seenAs(release(0)), []), [])
 })
 
 test('unseenReleases lists nothing when no release is newer than the config\'s', async () => {

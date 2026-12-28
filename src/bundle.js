@@ -17,7 +17,8 @@ const REPOSITORY = /^(?:github:|https:\/\/github\.com\/|git\+https:\/\/github\.c
 // macOS's tar would add AppleDouble `._` files to the bundle.
 const TAR_ENV = { ...process.env, COPYFILE_DISABLE: '1' }
 
-// Builds `out`: everything under package/, with package/build.json holding the version and each plugin's checksum.
+// Builds `out`: everything under package/, with package/build.json holding the version, each plugin's checksum and
+// what `takeNewest` returns.
 // An outside plugin is fetched at its approved commit, or at a newer release when it follows them; your own is copied
 // from root. `last` is the folder of the last release's bundle, unpacked.
 export async function build({
@@ -52,7 +53,7 @@ export async function build({
         cpSync(join(root, 'plugins', name), into, { recursive: true, verbatimSymlinks: true, filter: kept })
       }
     }
-    const followed = await takeNewest({ folder, plugins, last: before, list, download, print })
+    const { followed, seen } = await takeNewest({ folder, plugins, last: before, list, download, print })
     // Its table lists every other plugin's skills, so it is written once they are final, before its checksum.
     const TABLE = 'which-skill'
     if (plugins[TABLE]) {
@@ -60,7 +61,7 @@ export async function build({
       writeFileSync(frame, renderWhichSkill(readFileSync(frame, 'utf8'), skillCards(join(folder, 'plugins'), plugins)))
     }
     const checksums = Object.fromEntries(Object.keys(plugins).map((name) => [name, treeChecksum(join(folder, 'plugins', name))]))
-    writeFileSync(join(folder, 'build.json'), JSON.stringify({ version, plugins: checksums, followed }, null, 2) + '\n')
+    writeFileSync(join(folder, 'build.json'), JSON.stringify({ version, plugins: checksums, followed, seen }, null, 2) + '\n')
     // Devices and cloud/environment.sh read the version taken from the bundle's own config.json.
     const config = join(folder, 'config/config.json')
     let text = readFileSync(config, 'utf8')

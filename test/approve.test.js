@@ -9,6 +9,7 @@ import { fetchPlugin, pluginManifest, rewriteEntry, commitOfTag, releasesIn, app
 import { build } from '../src/bundle.js'
 import { loadDefault } from '../src/config.js'
 import { treeChecksum } from '../src/files.js'
+import { unseenReleases } from '../src/follow.js'
 
 const COMMIT = 'a'.repeat(40)
 
@@ -620,6 +621,22 @@ test('build ships the newest release, and writes it in the bundle\'s config.json
   assert.equal(result.info.plugins.outside, await checksumOf(RELEASE('three')))
   assert.deepEqual(result.printed, ['outside 1.2.0 (config.json has 1.0.0)'])
   assert.equal(entryOf(result.root, 'outside').tag, tagged('1.0.0'))
+  assert.deepEqual(result.info.seen,
+    { outside: [{ tag: tagged('1.2.0'), commit: COMMIT_3 }, { tag: tagged('1.1.0'), commit: COMMIT_2 }] })
+})
+
+// What keeps a held release from starting a build each hour.
+test('unseenReleases finds nothing right after a build, on that bundle\'s build.json', async t => {
+  const builds = [
+    {},
+    { three: FLAGGED('three') },
+    { three: null, last: lastAt(t, '1.2.0') },
+  ]
+  for (const { last, ...options } of builds) {
+    const result = await built(t, options, { last })
+    const { plugins } = loadDefault(result.root)
+    assert.deepEqual(await unseenReleases({ plugins, built: result.info, list: result.network.listReleases }), [])
+  }
 })
 
 test('build holds back a release that needs a reason, and ships the one before, which devices may have', async t => {
