@@ -207,6 +207,7 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `addyosmani-pattern-dev` | 58 | `js-`, `react-`, `vue-` | patterns.dev's design and performance patterns for JavaScript, React and Vue |
 | `cathrynlavery-diagram-design` | 1 | none | editorial diagrams and charts from a description |
 | `tt-a1i-archify` | 2 | none | architecture diagrams traced from a repo's code |
+| `poteto-pstack` | 60 | `poteto-` | Lauren Tan's (poteto) pstack workflows and engineering principles: `poteto-mode`, `poteto-architect`, `poteto-interrogate`, `poteto-statechart` |
 | `mount-plan` | varies | none | Taiwan hiking trail sheets (offline HTML + phone-sized PDF) |
 | `agent-flow` | varies | none | working rules for agents, enforced by hooks: a worktree per task, small explained commits, shipping and landing a PR; command `agent-flow`. Whole |
 | `web-teardown` | varies | none | how a running website is built, from what a browser records; command `web-teardown`. Whole |
@@ -214,7 +215,7 @@ Each suite's skills carry their author's prefix, so no two skills share a name.
 | `daily-log` | varies | none | a daily work journal and the 04:00 pass that logs yesterday's work; command `daily-log`. Whole |
 | `web-clipper` | varies | none | clip a web page into an Obsidian vault with its images; command `web-clipper`. Whole |
 
-The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`. The `obra-` skills are in Codex, Pi and Antigravity only. A skill from `addyosmani-pattern-dev` gets its framework as its prefix, unless its name starts with it already.
+The prefix you type: `/matt-tdd`, `/addy-tdd-workflow`, `/obra-brainstorming`, `/poteto-architect`. The `obra-` skills are in Codex, Pi and Antigravity only. A skill from `addyosmani-pattern-dev` gets its framework as its prefix, and one from `poteto-pstack` gets `poteto-`, unless its name starts with it already.
 
 Skills are links to one copy on the device. Rules, settings and app files are real files.
 
